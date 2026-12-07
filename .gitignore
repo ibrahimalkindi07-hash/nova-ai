@@ -1,0 +1,17 @@
+node_modules/
+**/node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+bin/
+obj/
+.vs/
+logs/
+data/
+*.user
+*.suo
+*.db
+*.log
+.env
+Data/api_keys.json
+jarvis_config.json
