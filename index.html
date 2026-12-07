@@ -81,6 +81,7 @@
     padding:2px 28px 12px; border-bottom:1px solid var(--border);
   }
   #logo{ font-family:'Rajdhani'; font-weight:700; font-size:20px; letter-spacing:6px; color:var(--purple); text-shadow:0 0 18px rgba(178,107,255,0.5); }
+  #logoSub{ font-family:'JetBrains Mono'; font-size:9px; letter-spacing:2px; color:var(--purple-dim); margin-top:2px; text-transform:uppercase; }
   #statusTags{ display:flex; gap:10px; margin-top:6px; font-family:'JetBrains Mono'; font-size:9px; letter-spacing:1px; color:var(--purple-dim); }
   #statusTags span.on{ color:var(--purple); }
   #headerRight{ display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
@@ -125,6 +126,52 @@
   .bar{ height:4px; border-radius:2px; background:rgba(255,255,255,0.06); overflow:hidden; }
   .bar i{ display:block; height:100%; border-radius:2px; background:linear-gradient(90deg, var(--purple-deep), var(--purple)); box-shadow:0 0 8px rgba(178,107,255,0.6); transition:width 1s ease; }
   .bar.steel i{ background:linear-gradient(90deg,#4a525a,var(--steel)); box-shadow:0 0 8px rgba(138,151,163,0.4); }
+  canvas.spark{ display:block; width:100%; height:20px; margin-top:2px; }
+
+  /* ---------- directives / schedule item lists ---------- */
+  .panelDivider{ height:1px; background:var(--border); margin:2px 0; }
+  .itemList{ list-style:none; display:flex; flex-direction:column; gap:0; }
+  .itemList li{
+    display:flex; align-items:flex-start; gap:6px; font-size:11px; line-height:1.4;
+    padding:5px 0; border-bottom:1px solid var(--border); color:var(--white);
+  }
+  .itemList li:last-child{ border-bottom:none; }
+  .itemList li .marker{ color:var(--purple); flex:0 0 auto; }
+  .itemList li .txt{ flex:1; cursor:pointer; word-break:break-word; }
+  .itemList li.done .txt{ color:var(--purple-dim); text-decoration:line-through; }
+  .itemList li .time{ font-family:'JetBrains Mono'; font-size:9px; color:var(--purple-dim); flex:0 0 auto; }
+  .itemList li .rm{ background:none; border:none; color:var(--purple-dim); cursor:pointer; font-size:12px; opacity:0; flex:0 0 auto; }
+  .itemList li:hover .rm{ opacity:1; }
+  .itemList li .rm:hover{ color:var(--warn); }
+  .emptyHint{ font-size:10px; color:var(--purple-dim); font-style:italic; padding:4px 0; }
+
+  .addRow{ display:flex; gap:4px; margin-top:8px; }
+  .addRow input{
+    flex:1; min-width:0; background:#150a20; border:1px solid var(--border); border-radius:6px;
+    padding:5px 7px; color:var(--white); font-size:10px; outline:none; font-family:'JetBrains Mono';
+  }
+  .addRow input.timeInput{ flex:0 0 42px; text-align:center; }
+  .addRow button{
+    flex:0 0 auto; background:rgba(178,107,255,0.1); border:1px solid var(--border); color:var(--purple);
+    border-radius:6px; width:22px; cursor:pointer; font-size:12px;
+  }
+  .addRow button:hover{ border-color:var(--purple); }
+
+  .docList{ list-style:none; display:flex; flex-direction:column; }
+  .docList li{
+    display:flex; justify-content:space-between; align-items:center; padding:6px 0;
+    border-bottom:1px solid var(--border); font-size:11px; cursor:pointer;
+  }
+  .docList li:last-child{ border-bottom:none; }
+  .docList li:hover span.docName{ color:var(--purple); }
+  .docList .docMeta{ font-family:'JetBrains Mono'; font-size:8.5px; color:var(--purple-dim); }
+
+  .activityList{ list-style:none; display:flex; flex-direction:column; max-height:120px; overflow-y:auto; }
+  .activityList li{
+    font-size:10px; color:var(--steel); padding:4px 0; border-bottom:1px dashed var(--border); line-height:1.4;
+  }
+  .activityList li:last-child{ border-bottom:none; }
+  .activityList .atime{ font-family:'JetBrains Mono'; font-size:8.5px; color:var(--purple-dim); margin-right:5px; }
 
   #commandDeck{ display:grid; grid-template-columns:1fr 1fr; gap:6px; }
   .deckBtn{
@@ -209,6 +256,7 @@
   <header>
     <div>
       <div id="logo">ECLIPSE</div>
+      <div id="logoSub">personal desktop terminal &middot; local-first</div>
       <div id="statusTags">
         <span class="on">CORE</span><span>COLD</span><span>LINK</span>
         <span id="tagOnline">ONLINE</span><span>RUNNER</span><span class="on">ALIVE</span>
@@ -226,12 +274,26 @@
   <main>
     <div id="leftPanel">
       <h3>System</h3>
-      <div class="stat"><div class="row"><span>CPU</span><b id="cpuVal">--</b></div><div class="bar"><i id="cpuBar" style="width:0%"></i></div></div>
-      <div class="stat"><div class="row"><span>RAM</span><b id="ramVal">--</b></div><div class="bar"><i id="ramBar" style="width:0%"></i></div></div>
-      <div class="stat"><div class="row"><span>DISK</span><b id="diskVal">--</b></div><div class="bar"><i id="diskBar" style="width:0%"></i></div></div>
-      <div class="stat"><div class="row"><span>GPU</span><b id="gpuVal">--</b></div><div class="bar steel"><i id="gpuBar" style="width:0%"></i></div></div>
-      <div class="stat"><div class="row"><span>BATTERY</span><b id="battVal">--</b></div><div class="bar steel"><i id="battBar" style="width:0%"></i></div></div>
-      <div class="stat"><div class="row"><span>INTERNET</span><b id="netVal">--</b></div><div class="bar"><i id="netBar" style="width:0%"></i></div></div>
+      <div class="stat"><div class="row"><span>CPU</span><b id="cpuVal">--</b></div><canvas class="spark" id="cpuSpark"></canvas></div>
+      <div class="stat"><div class="row"><span>RAM</span><b id="ramVal">--</b></div><canvas class="spark" id="ramSpark"></canvas></div>
+      <div class="stat"><div class="row"><span>DISK</span><b id="diskVal">--</b></div><canvas class="spark" id="diskSpark"></canvas></div>
+      <div class="stat"><div class="row"><span>GPU</span><b id="gpuVal">--</b></div><canvas class="spark" id="gpuSpark"></canvas></div>
+      <div class="stat"><div class="row"><span>BATTERY</span><b id="battVal">--</b></div><canvas class="spark" id="battSpark"></canvas></div>
+      <div class="stat"><div class="row"><span>INTERNET</span><b id="netVal">--</b></div><canvas class="spark" id="netSpark"></canvas></div>
+
+      <div class="panelDivider"></div>
+
+      <h3>Directives <span id="directiveCount" style="color:var(--purple-dim); font-weight:400;"></span></h3>
+      <ul class="itemList" id="directiveList"></ul>
+      <form class="addRow" id="directiveForm">
+        <input type="text" id="directiveInput" placeholder="add a directive..." autocomplete="off" />
+        <button type="submit">+</button>
+      </form>
+
+      <div class="panelDivider"></div>
+
+      <h3>Documents</h3>
+      <ul class="docList" id="docList"></ul>
     </div>
 
     <div id="orbStage">
@@ -255,6 +317,21 @@
         <button class="deckBtn" data-cmd="sleep my pc">SLEEP PC</button>
         <button class="deckBtn" data-cmd="what's the time">TIME</button>
       </div>
+
+      <div class="panelDivider"></div>
+
+      <h3>Schedule <span id="scheduleCount" style="color:var(--purple-dim); font-weight:400;"></span></h3>
+      <ul class="itemList" id="scheduleList"></ul>
+      <form class="addRow" id="scheduleForm">
+        <input type="text" id="scheduleTime" class="timeInput" placeholder="00:00" autocomplete="off" />
+        <input type="text" id="scheduleInput" placeholder="add an item..." autocomplete="off" />
+        <button type="submit">+</button>
+      </form>
+
+      <div class="panelDivider"></div>
+
+      <h3>Activity</h3>
+      <ul class="activityList" id="activityList"></ul>
     </div>
   </main>
 

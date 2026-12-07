@@ -1,3 +1,3 @@
-# Nova AI — v2.2 (Eclipse Electron)
+# Nova AI — v2.3 (Eclipse Electron)
 
-Adds `minibar.html` compact bar and `redact_screenshot.ps1`.
+Refined Electron UI and renderer interactions.

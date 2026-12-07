@@ -145,6 +145,13 @@ async function startApp() {
 
   longTermMemory = await window.eclipse.memoryGet();
 
+  directives = cfg.directives || [];
+  schedule = cfg.schedule || [];
+  renderDirectives();
+  renderSchedule();
+  renderDocs();
+  logActivity("Eclipse initialized.");
+
   addMsg("ECLIPSE", "Hey, I'm up and ready. Type something, hit Speak, or flip on Hands-free mode.");
   speak("Hey, I'm Eclipse. What's up?");
 
@@ -162,28 +169,86 @@ function tickClock() {
   document.getElementById("clock").textContent = time;
 }
 
+const SPARK_LEN = 40;
+const sparkHistory = {
+  cpu: new Array(SPARK_LEN).fill(0),
+  ram: new Array(SPARK_LEN).fill(0),
+  disk: new Array(SPARK_LEN).fill(0),
+  gpu: new Array(SPARK_LEN).fill(0),
+  batt: new Array(SPARK_LEN).fill(0),
+  net: new Array(SPARK_LEN).fill(0),
+};
+
 async function pollStats() {
   const s = await window.eclipse.getSystemStats();
-  setBar("cpu", s.cpu);
-  setBar("ram", s.ram);
-  setBar("disk", s.disk);
-  setBar("gpu", s.gpu);
-  setBar("batt", s.battery);
-  document.getElementById("netVal").textContent = s.online ? "Online" : "Offline";
-  document.getElementById("netBar").style.width = s.online ? "100%" : "0%";
+  setSpark("cpu", s.cpu);
+  setSpark("ram", s.ram);
+  setSpark("disk", s.disk);
+  setSpark("gpu", s.gpu);
+  setSpark("batt", s.battery);
+  setSpark("net", s.online ? 100 : 0, s.online ? "Online" : "Offline");
+
   const tag = document.getElementById("tagOnline");
   if (tag) tag.classList.toggle("on", !!s.online);
 }
-function setBar(prefix, value) {
+
+function setSpark(prefix, value, overrideLabel) {
   const val = document.getElementById(prefix + "Val");
-  const bar = document.getElementById(prefix + "Bar");
-  if (value === null || value === undefined || isNaN(value)) {
+  const canvas = document.getElementById(prefix + "Spark");
+  const hist = sparkHistory[prefix];
+
+  const usable = value === null || value === undefined || isNaN(value) ? 0 : Math.min(100, Math.max(0, value));
+  hist.push(usable);
+  if (hist.length > SPARK_LEN) hist.shift();
+
+  if (overrideLabel) {
+    val.textContent = overrideLabel;
+  } else if (value === null || value === undefined || isNaN(value)) {
     val.textContent = "N/A";
-    bar.style.width = "0%";
   } else {
     val.textContent = Math.round(value) + "%";
-    bar.style.width = Math.min(100, Math.max(0, value)) + "%";
   }
+
+  drawSparkline(canvas, hist, usable > 88 && prefix !== "net");
+}
+
+function drawSparkline(canvas, hist, hot) {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = rect.width || 148, h = rect.height || 20;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.max(1, Math.round(w * dpr));
+    canvas.height = Math.max(1, Math.round(h * dpr));
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const color = hot ? "#ff4d4d" : "#b26bff";
+  const n = hist.length;
+  const pad = 2;
+  const step = (w - pad * 2) / (n - 1);
+  const pts = hist.map((v, i) => [pad + i * step, h - pad - (v / 100) * (h - pad * 2)]);
+
+  ctx.beginPath();
+  ctx.moveTo(pad, h);
+  pts.forEach(([x, y]) => ctx.lineTo(x, y));
+  ctx.lineTo(w - pad, h);
+  ctx.closePath();
+  ctx.fillStyle = hot ? "rgba(255,77,77,0.12)" : "rgba(178,107,255,0.12)";
+  ctx.fill();
+
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  const [lx, ly] = pts[pts.length - 1];
+  ctx.beginPath();
+  ctx.arc(lx, ly, 1.8, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
 }
 
 // ---------------------------------------------------------------------------
@@ -234,12 +299,14 @@ const pCtx = pCanvas.getContext("2d");
 let pNodes = [];
 
 function initParticleSphere() {
-  const n = 90;
+  const n = 240;
   pNodes = [];
   for (let i = 0; i < n; i++) {
     const theta = Math.random() * Math.PI * 2;
     const phi = Math.acos(2 * Math.random() - 1);
-    pNodes.push({ theta, phi, twinklePhase: Math.random() * Math.PI * 2 });
+    // slight radius jitter so the cloud reads as volumetric, not a hollow shell
+    const rJitter = 0.72 + Math.random() * 0.28;
+    pNodes.push({ theta, phi, rJitter, twinklePhase: Math.random() * Math.PI * 2 });
   }
 }
 initParticleSphere();
@@ -270,9 +337,10 @@ function drawParticleSphere() {
 
   const projected = pNodes.map((node) => {
     const theta = node.theta + sphereRotation;
-    const x = Math.sin(node.phi) * Math.cos(theta);
-    const y = Math.cos(node.phi);
-    const z = Math.sin(node.phi) * Math.sin(theta);
+    const jr = node.rJitter;
+    const x = Math.sin(node.phi) * Math.cos(theta) * jr;
+    const y = Math.cos(node.phi) * jr;
+    const z = Math.sin(node.phi) * Math.sin(theta) * jr;
     const scale = 1 / (2 - z);
     return {
       x: cx + x * radius * scale,
@@ -282,16 +350,18 @@ function drawParticleSphere() {
     };
   });
 
-  // connecting lines between nearby nodes
+  // connecting lines between nearby nodes (shorter reach + lower alpha than
+  // before, since there are more than 2x the points now - keeps it hazy
+  // rather than a solid mess)
   for (let i = 0; i < projected.length; i++) {
     for (let j = i + 1; j < projected.length; j++) {
       const a = projected[i], bN = projected[j];
       const dx = a.x - bN.x, dy = a.y - bN.y;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < radius * 0.35) {
-        const alpha = (1 - dist / (radius * 0.35)) * 0.25 * ((a.scale + bN.scale) / 2);
+      if (dist < radius * 0.22) {
+        const alpha = (1 - dist / (radius * 0.22)) * 0.14 * ((a.scale + bN.scale) / 2);
         pCtx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
-        pCtx.lineWidth = 0.6;
+        pCtx.lineWidth = 0.5;
         pCtx.beginPath();
         pCtx.moveTo(a.x, a.y);
         pCtx.lineTo(bN.x, bN.y);
@@ -302,8 +372,8 @@ function drawParticleSphere() {
 
   // nodes themselves
   for (const p of projected) {
-    const size = 1.1 * p.scale;
-    const alpha = 0.35 + 0.5 * p.twinkle * p.scale;
+    const size = 0.9 * p.scale;
+    const alpha = 0.3 + 0.5 * p.twinkle * p.scale;
     pCtx.beginPath();
     pCtx.arc(p.x, p.y, size, 0, Math.PI * 2);
     pCtx.fillStyle = `rgba(${Math.min(255, r + 60)},${Math.min(255, g + 60)},${Math.min(255, b + 60)},${alpha})`;
@@ -320,10 +390,150 @@ drawParticleSphere();
 document.querySelectorAll(".deckBtn").forEach((btn) => {
   btn.addEventListener("click", () => {
     const cmd = btn.getAttribute("data-cmd");
+    logActivity(`Running: ${btn.textContent}`);
     addMsg("You", cmd);
     processCommand(cmd);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Activity feed - a real log of what Eclipse actually did this session
+// ---------------------------------------------------------------------------
+function logActivity(message) {
+  const ul = document.getElementById("activityList");
+  if (!ul) return;
+  const li = document.createElement("li");
+  const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  li.innerHTML = `<span class="atime">${time}</span>${escapeHtml(message)}`;
+  ul.prepend(li);
+  while (ul.children.length > 30) ul.removeChild(ul.lastChild);
+}
+
+// ---------------------------------------------------------------------------
+// Directives - a simple persisted to-do list, left panel
+// ---------------------------------------------------------------------------
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+async function saveCfgPatch(patch) {
+  const cfg = await window.eclipse.setConfig(patch);
+  return cfg;
+}
+
+let directives = [];
+function renderDirectives() {
+  const ul = document.getElementById("directiveList");
+  const countEl = document.getElementById("directiveCount");
+  if (!ul) return;
+  countEl.textContent = directives.length ? `[${directives.length}]` : "";
+  ul.innerHTML = "";
+  if (!directives.length) {
+    ul.innerHTML = `<li class="emptyHint">nothing queued</li>`;
+    return;
+  }
+  directives.forEach((item) => {
+    const li = document.createElement("li");
+    if (item.done) li.classList.add("done");
+    li.innerHTML = `<span class="marker">${item.done ? "&check;" : "&rsaquo;"}</span><span class="txt">${escapeHtml(item.text)}</span><button class="rm">&times;</button>`;
+    li.querySelector(".txt").onclick = () => {
+      item.done = !item.done;
+      saveCfgPatch({ directives });
+      renderDirectives();
+    };
+    li.querySelector(".rm").onclick = () => {
+      directives = directives.filter((d) => d.id !== item.id);
+      saveCfgPatch({ directives });
+      renderDirectives();
+    };
+    ul.appendChild(li);
+  });
+}
+
+const directiveForm = document.getElementById("directiveForm");
+if (directiveForm) {
+  directiveForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = document.getElementById("directiveInput");
+    const text = input.value.trim();
+    if (!text) return;
+    directives.push({ id: uid(), text, done: false });
+    saveCfgPatch({ directives });
+    input.value = "";
+    renderDirectives();
+    logActivity(`Directive added: ${text}`);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Schedule - a persisted timestamped list, right panel
+// ---------------------------------------------------------------------------
+let schedule = [];
+function renderSchedule() {
+  const ul = document.getElementById("scheduleList");
+  const countEl = document.getElementById("scheduleCount");
+  if (!ul) return;
+  const sorted = schedule.slice().sort((a, b) => a.time.localeCompare(b.time));
+  countEl.textContent = schedule.length ? `[${schedule.length}]` : "";
+  ul.innerHTML = "";
+  if (!sorted.length) {
+    ul.innerHTML = `<li class="emptyHint">no scheduled items</li>`;
+    return;
+  }
+  sorted.forEach((item) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="time">${escapeHtml(item.time)}</span><span class="txt">${escapeHtml(item.text)}</span><button class="rm">&times;</button>`;
+    li.querySelector(".rm").onclick = () => {
+      schedule = schedule.filter((s) => s.id !== item.id);
+      saveCfgPatch({ schedule });
+      renderSchedule();
+    };
+    ul.appendChild(li);
+  });
+}
+
+const scheduleForm = document.getElementById("scheduleForm");
+if (scheduleForm) {
+  scheduleForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const timeInput = document.getElementById("scheduleTime");
+    const textInput = document.getElementById("scheduleInput");
+    const text = textInput.value.trim();
+    const time = timeInput.value.trim() || "--:--";
+    if (!text) return;
+    schedule.push({ id: uid(), time, text });
+    saveCfgPatch({ schedule });
+    timeInput.value = "";
+    textInput.value = "";
+    renderSchedule();
+    logActivity(`Scheduled "${text}" at ${time}`);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Documents - quick-open shortcuts, reuses the existing "open <folder>"
+// command main.js already understands (see FOLDERS in main.js)
+// ---------------------------------------------------------------------------
+const QUICK_DOCS = [
+  { name: "Desktop", cmd: "open desktop" },
+  { name: "Documents", cmd: "open documents" },
+  { name: "Downloads", cmd: "open downloads" },
+  { name: "Pictures", cmd: "open pictures" },
+];
+function renderDocs() {
+  const ul = document.getElementById("docList");
+  if (!ul) return;
+  ul.innerHTML = "";
+  QUICK_DOCS.forEach((doc) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="docName">${doc.name}</span><span class="docMeta">folder</span>`;
+    li.onclick = async () => {
+      const msg = await window.eclipse.runCommand(doc.cmd);
+      logActivity(msg || `Opening ${doc.name}`);
+    };
+    ul.appendChild(li);
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Window-awareness toggle (controls whether active-window title is checked)
@@ -493,6 +703,7 @@ let pendingInstall = null;
 window.eclipse.onInstallComplete((msg) => {
   addMsg("ECLIPSE", msg);
   speak(msg);
+  logActivity(msg);
 });
 
 async function processCommand(text) {
@@ -516,6 +727,7 @@ async function processCommand(text) {
     const msg = `Got it - I'll remember that.`;
     addMsg("ECLIPSE", msg);
     speak(msg);
+    logActivity(`Remembered: ${fact}`);
     return;
   }
   if (lowered.includes("what do you remember") || lowered.includes("what do you know about me")) {
@@ -670,6 +882,7 @@ document.getElementById("saveKeyBtn").onclick = async () => {
   geminiKey = document.getElementById("geminiKey").value.trim();
   await window.eclipse.setConfig({ geminiKey });
   addMsg("ECLIPSE", "Gemini key saved.");
+  logActivity("Gemini key saved.");
 };
 
 document.getElementById("changePassBtn").onclick = async () => {
