@@ -1,0 +1,283 @@
+<Window x:Class="Nova.UI.Settings.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Nova — Settings"
+        Width="1280"
+        Height="900"
+        WindowStartupLocation="CenterOwner"
+        Background="#121418"
+        Foreground="#E0F7FA"
+        ResizeMode="CanResize"
+        MinWidth="1100"
+        MinHeight="750">
+    <Window.Resources>
+        <SolidColorBrush x:Key="PanelBg" Color="#0E141C" />
+        <SolidColorBrush x:Key="PanelBorder" Color="#FFBF3B" />
+        <SolidColorBrush x:Key="PanelBorderDim" Color="#3F3F9F" />
+        <SolidColorBrush x:Key="Muted" Color="#A0A0C0" />
+        <SolidColorBrush x:Key="MutedDim" Color="#7070A0" />
+        <SolidColorBrush x:Key="InputBg" Color="#1A1A2E" />
+        <SolidColorBrush x:Key="Accent" Color="#A855F7" />
+        <SolidColorBrush x:Key="AccentDim" Color="#6A3FAF" />
+        <SolidColorBrush x:Key="Danger" Color="#FF4757" />
+        <SolidColorBrush x:Key="Success" Color="#11998E" />
+        <SolidColorBrush x:Key="Warning" Color="#FFA502" />
+        <Style x:Key="SectionHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="#E0F7FA" />
+            <Setter Property="Margin" Value="0,32,0,12" />
+        </Style>
+        <Style x:Key="SubHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="#A0A0C0" />
+            <Setter Property="Margin" Value="0,0,0,16" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="#1E2130" />
+            <Setter Property="BorderBrush" Value="#6A5ACD" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="24" />
+            <Setter Property="Margin" Value="0,0,0,16" />
+        </Style>
+        <Style x:Key="InputBox" TargetType="TextBox">
+            <Setter Property="Background" Value="#161B2E" />
+            <Setter Property="Foreground" Value="#E0F7FA" />
+            <Setter Property="CaretBrush" Value="#A855F7" />
+            <Setter Property="BorderBrush" Value="#6A5ACD" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="16,14,16,14" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button">
+            <Setter Property="Background" Value="#A855F7" />
+            <Setter Property="Foreground" Value="#1E2130" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="32,16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#C85DFB" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#9F4CE6" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SecondaryButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#A0A0C0" />
+            <Setter Property="BorderBrush" Value="#6A5ACD" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="24,12" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#2D1B4E" />
+                                <Setter TargetName="border" Property="BorderBrush" Value="#A855F7" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="32">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal">
+            <TextBlock Text="Nova Settings" FontSize="32" FontWeight="Bold" Foreground="#E0F7FA" VerticalAlignment="Center"/>
+            <TextBlock Text="v1.0" FontSize="14" FontWeight="Normal" Foreground="#7070A0" VerticalAlignment="Bottom" Margin="24,0,0,8"/>
+        </StackPanel>
+
+        <!-- Content -->
+        <ScrollViewer Grid.Row="1" Margin="0,32,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="ContentStack" Orientation="Vertical">
+
+                <!-- API Keys Section -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="API Keys"/>
+                        <TextBlock Style="{StaticResource SubHeader}" Text="Stored in Data/api_keys.json. Add multiple keys per provider for automatic failover. Each key is encrypted at rest."/>
+                        <ScrollViewer x:Name="ProvidersScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="400">
+                            <StackPanel x:Name="ProvidersStack" />
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+
+                <!-- Spotify Section -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="Spotify Integration"/>
+                        <TextBlock Style="{StaticResource SubHeader}" Text="Free Client ID from developer.spotify.com → Create app (type: Web API). Add redirect URI: http://localhost:8888/callback. No client secret needed — Nova uses PKCE."/>
+                        <TextBlock Text="Client ID" Foreground="#A0A0C0" FontSize="12" Margin="0,0,0,8"/>
+                        <TextBox x:Name="SpotifyClientIdBox" Style="{StaticResource InputBox}" />
+                        <TextBlock Style="{StaticResource SubHeader}" Text="Stored in Data/spotify_settings.json. After saving, open the Music panel and click Connect Spotify to authorize."/>
+                    </StackPanel>
+                </Border>
+
+                <!-- AI Providers &amp; Models Section -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="AI Providers &amp; Models"/>
+                        <TextBlock Style="{StaticResource SubHeader}" Text="Configure which AI providers are active and their priority. Nova automatically routes to the best model for each task."/>
+                        <StackPanel x:Name="ProviderSettingsStack" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Appearance Section -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="Appearance"/>
+                        <TextBlock Style="{StaticResource SubHeader}" Text="Customize Nova's visual appearance and animation intensity."/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Animation Intensity" VerticalAlignment="Center" Foreground="#E0F7FA" Margin="0,0,24,12"/>
+                            <Slider x:Name="AnimationIntensitySlider" Grid.Row="0" Grid.Column="1" Minimum="0" Maximum="1" Value="0.8" TickFrequency="0.1" IsSnapToTickEnabled="True" Margin="0,0,24,12" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AnimationIntensityValue" Grid.Row="0" Grid.Column="2" Text="80%" Foreground="#A0A0C0" VerticalAlignment="Center" Width="50" TextAlignment="Right"/>
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Glow Intensity" VerticalAlignment="Center" Foreground="#E0F7FA" Margin="0,0,24,12"/>
+                            <Slider x:Name="GlowIntensitySlider" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="1" Value="0.7" TickFrequency="0.1" IsSnapToTickEnabled="True" Margin="0,0,24,12" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="GlowIntensityValue" Grid.Row="1" Grid.Column="2" Text="70%" Foreground="#A0A0C0" VerticalAlignment="Center" Width="50" TextAlignment="Right"/>
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Grid Brightness" VerticalAlignment="Center" Foreground="#E0F7FA" Margin="0,0,24,12"/>
+                            <Slider x:Name="GridBrightnessSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="1" Value="0.3" TickFrequency="0.1" IsSnapToTickEnabled="True" Margin="0,0,24,12" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="GridBrightnessValue" Grid.Row="2" Grid.Column="2" Text="30%" Foreground="#A0A0C0" VerticalAlignment="Center" Width="50" TextAlignment="Right"/>
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Core Brightness" VerticalAlignment="Center" Foreground="#E0F7FA" Margin="0,0,24,12"/>
+                            <Slider x:Name="CoreBrightnessSlider" Grid.Row="3" Grid.Column="1" Minimum="0.3" Maximum="1.5" Value="1.0" TickFrequency="0.1" IsSnapToTickEnabled="True" Margin="0,0,24,12" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="CoreBrightnessValue" Grid.Row="3" Grid.Column="2" Text="100%" Foreground="#A0A0C0" VerticalAlignment="Center" Width="50" TextAlignment="Right"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Animation &amp; Performance Section -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="Animation &amp; Performance"/>
+                        <TextBlock Style="{StaticResource SubHeader}" Text="Optimize for your hardware. Lower settings reduce GPU usage on older systems."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="ReducedMotionCheckBox" Content="Reduced motion (disable non-essential animations)" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="ParticleEffectsCheckBox" Content="Particle effects (core particles, connection flows)" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="True"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="GridAnimationCheckBox" Content="Grid subtle pulse animation" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="False"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Audio / Voice Section -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="Audio / Voice"/>
+                        <TextBlock Style="{StaticResource SubHeader}" Text="Microphone and speaker settings. Nova uses ElevenLabs for TTS and system microphone for STT."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="VoiceEnabledCheckBox" Content="Enable voice input (requires microphone)" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="False"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="VoiceOutputCheckBox" Content="Enable voice output (ElevenLabs TTS)" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="True"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="WakeWordCheckBox" Content="Wake word detection (Hey Nova)" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="False"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Startup Section -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="Startup"/>
+                        <TextBlock Style="{StaticResource SubHeader}" Text="Configure how Nova starts. Auto-launch adds Nova to Windows startup (per-user, no admin required)."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="AutoLaunchCheckBox" Content="Launch Nova automatically when Windows starts" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="StartMinimizedCheckBox" Content="Start minimized to tray" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="False"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="ShowStartupAnimationCheckBox" Content="Show cinematic startup animation" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="True"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Widgets Section -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="Widgets"/>
+                        <TextBlock Style="{StaticResource SubHeader}" Text="Configure default widget layout and behavior."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="WidgetSnappingCheckBox" Content="Snap widgets to grid when moving" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="True"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="WidgetAnimationsCheckBox" Content="Animate widget show/hide/move" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="True"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Advanced Section -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="Advanced"/>
+                        <TextBlock Style="{StaticResource SubHeader}" Text="Advanced configuration. Changing these may affect stability."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="DebugModeCheckBox" Content="Debug mode (verbose logging)" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="False"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <CheckBox x:Name="TelemetryCheckBox" Content="Send anonymous usage telemetry" Foreground="#E0F7FA" Cursor="Hand" VerticalAlignment="Center" IsChecked="False"/>
+                        </StackPanel>
+                        <Button x:Name="OpenDataFolderButton" Content="Open Data Folder" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+                    </StackPanel>
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Status Bar -->
+        <TextBlock Grid.Row="2" x:Name="StatusLine" Foreground="#A0A0C0" FontSize="12" Margin="0,24,0,0" TextWrapping="Wrap" Text="Ready"/>
+
+        <!-- Footer Buttons -->
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+            <Button x:Name="CancelButton" Content="Cancel" Style="{StaticResource SecondaryButton}" Margin="0,0,16,0"/>
+            <Button x:Name="SaveButton" Content="Save Settings" Style="{StaticResource PrimaryButton}" Click="SaveButton_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

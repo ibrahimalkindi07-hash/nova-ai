@@ -1,0 +1,213 @@
+<Window x:Class="Nova.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:cc="clr-namespace:Nova.CommandCenter"
+        xmlns:ui="clr-namespace:Nova.UI"
+        Title="Nova"
+        WindowStyle="None"
+        WindowState="Maximized"
+        ResizeMode="CanResize"
+        Background="#0A0505"
+        x:Name="MainWindowRoot">
+
+    <Window.Resources>
+        <!-- Shared pill-button look for the quick-action row (Chat / Voice / Browse / Create / More). -->
+        <Style x:Key="PillButtonStyle" TargetType="Button">
+            <Setter Property="FontFamily" Value="{x:Static ui:MaroonTheme.Ui}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="18,9"/>
+            <Setter Property="Margin" Value="5,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{x:Static ui:MaroonTheme.TextBrush}"/>
+            <Setter Property="Background" Value="{x:Static ui:MaroonTheme.SurfaceRaisedBrush}"/>
+            <Setter Property="BorderBrush" Value="{x:Static ui:MaroonTheme.HairlineBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="999">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{x:Static ui:MaroonTheme.HairlineBrightBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="MainGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>   <!-- banner -->
+            <RowDefinition Height="*"/>      <!-- sidebars + center -->
+            <RowDefinition Height="Auto"/>   <!-- chat bar -->
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/> <!-- left sidebar -->
+            <ColumnDefinition Width="*"/>    <!-- center -->
+            <ColumnDefinition Width="Auto"/> <!-- right sidebar -->
+        </Grid.ColumnDefinitions>
+
+        <!-- Field: near-black maroon with a quiet radial cast so the room
+             doesn't read as flat black. To add a pixel-art texture layer,
+             drop an Image here at low opacity — see NOVA_UI_REBUILD.md. -->
+        <Rectangle Grid.Row="0" Grid.RowSpan="3" Grid.Column="0" Grid.ColumnSpan="3"
+                   Fill="{x:Static ui:MaroonTheme.FieldBrush}"/>
+        <Rectangle Grid.Row="0" Grid.RowSpan="3" Grid.Column="0" Grid.ColumnSpan="3"
+                   Fill="{x:Static ui:MaroonTheme.EmberHalo}" Opacity="0.5"/>
+
+        <!-- ============ BANNER ============ -->
+        <ui:BannerBar x:Name="Banner" Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Margin="56,18,56,10"/>
+
+        <!-- Settings — the one purposeful top-corner control. -->
+        <Button x:Name="SettingsButton"
+                Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3"
+                Width="34" Height="34"
+                HorizontalAlignment="Right" VerticalAlignment="Top"
+                Margin="0,20,20,0"
+                Background="Transparent"
+                BorderBrush="{x:Static ui:MaroonTheme.HairlineBrightBrush}"
+                BorderThickness="1"
+                Foreground="{x:Static ui:MaroonTheme.TextSecondaryBrush}"
+                Cursor="Hand"
+                ToolTip="Settings"
+                Click="SettingsButton_Click">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="8">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Button.Template>
+            <TextBlock Text="⚙" FontSize="16"/>
+        </Button>
+
+        <!-- ============ LEFT SIDEBAR ============ -->
+        <!-- RetractableSidebar takes a SidebarSide constructor argument, so
+             it's built in MainWindow.xaml.cs (BuildSidebars) and inserted
+             into this cell there — a plain Grid placeholder can't take a
+             constructor argument, so nothing is declared here. -->
+        <Grid Grid.Row="1" Grid.Column="0" x:Name="LeftSidebarSlot" Margin="20,4,0,4"/>
+
+        <!-- ============ CENTER ============ -->
+        <Grid Grid.Row="1" Grid.Column="1" x:Name="CenterArea">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+
+                <!-- Greeting bubble -->
+                <Border x:Name="GreetingBubble"
+                        Background="{x:Static ui:MaroonTheme.SurfaceAltBrush}"
+                        BorderBrush="{x:Static ui:MaroonTheme.HairlineBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="22,14"
+                        HorizontalAlignment="Center"
+                        Margin="0,0,0,28">
+                    <StackPanel>
+                        <TextBlock x:Name="GreetingTitle" Text="Hello!"
+                                   FontFamily="{x:Static ui:MaroonTheme.Ui}"
+                                   FontSize="19" FontWeight="SemiBold"
+                                   Foreground="{x:Static ui:MaroonTheme.TextBrush}"/>
+                        <TextBlock x:Name="GreetingSubtitle" Text="How can I help you today?"
+                                   FontFamily="{x:Static ui:MaroonTheme.UiRegular}"
+                                   FontSize="13.5"
+                                   Foreground="{x:Static ui:MaroonTheme.TextSecondaryBrush}"
+                                   Margin="0,3,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Avatar -->
+                <ui:NovaAvatar x:Name="Avatar" Width="220" Height="220" HorizontalAlignment="Center"/>
+
+                <TextBlock Text="Your Personal AI Assistant"
+                           FontFamily="{x:Static ui:MaroonTheme.UiRegular}"
+                           FontSize="13"
+                           Foreground="{x:Static ui:MaroonTheme.TextTertiaryBrush}"
+                           HorizontalAlignment="Center"
+                           Margin="0,20,0,20"/>
+
+                <!-- Quick actions -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Button Content="💬  Chat"   Style="{StaticResource PillButtonStyle}" Tag="Chat"   Click="QuickAction_Click"/>
+                    <Button Content="🎙  Voice"  Style="{StaticResource PillButtonStyle}" Tag="Voice"  Click="QuickAction_Click"/>
+                    <Button Content="🌐  Browse" Style="{StaticResource PillButtonStyle}" Tag="Browse" Click="QuickAction_Click"/>
+                    <Button Content="✦  Create"  Style="{StaticResource PillButtonStyle}" Tag="Create" Click="QuickAction_Click"/>
+                    <Button Content="⋯  More"    Style="{StaticResource PillButtonStyle}" Tag="More"   Click="QuickAction_Click"/>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- Workflow visualization — kept for automation/task-mode, unchanged from the prior build. -->
+            <cc:WorkflowCanvas x:Name="WorkflowCanvas"
+                                Width="1000" Height="700"
+                                Visibility="Collapsed"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                RenderTransformOrigin="0.5,0.5">
+                <cc:WorkflowCanvas.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="CanvasScaleTransform" ScaleX="0.1" ScaleY="0.1"/>
+                        <TranslateTransform x:Name="CanvasTranslateTransform" X="0" Y="0"/>
+                    </TransformGroup>
+                </cc:WorkflowCanvas.RenderTransform>
+            </cc:WorkflowCanvas>
+        </Grid>
+
+        <!-- ============ RIGHT SIDEBAR ============ -->
+        <Grid Grid.Row="1" Grid.Column="2" x:Name="RightSidebarSlot" Margin="0,4,20,4"/>
+
+        <!-- ============ CHAT BAR (temporary, removable) ============ -->
+        <StackPanel x:Name="ChatBarArea" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3"
+                    Margin="0,0,0,20" HorizontalAlignment="Center">
+            <cc:ChatInput x:Name="ChatInput" Width="640" Height="58"/>
+            <Button x:Name="ChatBarToggle"
+                    Content="●  Chat Bar (Temporary) — hide"
+                    HorizontalAlignment="Right"
+                    Margin="0,6,4,0"
+                    Padding="4,2"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    FontFamily="{x:Static ui:MaroonTheme.UiRegular}"
+                    FontSize="10.5"
+                    Foreground="{x:Static ui:MaroonTheme.EmberMutedBrush}"
+                    Cursor="Hand"
+                    Click="ChatBarToggle_Click"/>
+        </StackPanel>
+
+        <!-- Restores the chat bar once hidden — a small pill in the same corner it disappeared from. -->
+        <Button x:Name="ChatBarRestore"
+                Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3"
+                Content="Show Chat Bar"
+                HorizontalAlignment="Center"
+                Margin="0,0,0,20"
+                Padding="12,6"
+                Background="{x:Static ui:MaroonTheme.SurfaceRaisedBrush}"
+                BorderBrush="{x:Static ui:MaroonTheme.HairlineBrush}"
+                BorderThickness="1"
+                FontFamily="{x:Static ui:MaroonTheme.UiRegular}"
+                FontSize="11.5"
+                Foreground="{x:Static ui:MaroonTheme.TextSecondaryBrush}"
+                Cursor="Hand"
+                Visibility="Collapsed"
+                Click="ChatBarRestore_Click"/>
+
+        <!-- Task mode indicator overlay -->
+        <TextBlock x:Name="TaskModeIndicator"
+                   Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
+                   Text="NOVA IS PROCESSING A TASK"
+                   FontFamily="{x:Static ui:MaroonTheme.Ui}"
+                   FontSize="13" FontWeight="Bold"
+                   Foreground="{x:Static ui:MaroonTheme.EmberBrush}"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Top"
+                   Margin="0,14,0,0"
+                   Visibility="Collapsed"/>
+    </Grid>
+</Window>
