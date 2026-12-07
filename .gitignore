@@ -1,17 +1,15 @@
-node_modules/
-**/node_modules/
-__pycache__/
-*.py[cod]
-.venv/
+## .NET build output
 bin/
 obj/
-.vs/
-logs/
-data/
 *.user
+
+## Logs & data (runtime-generated)
+logs/*
+!logs/.gitkeep
+data/*
+!data/.gitkeep
+
+## IDE
+.vs/
+.vscode/
 *.suo
-*.db
-*.log
-.env
-Data/api_keys.json
-jarvis_config.json

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Eclipse.App</RootNamespace>
+    <AssemblyName>Eclipse.App</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Eclipse.Core\Eclipse.Core.csproj" />
+    <ProjectReference Include="..\Eclipse.UI\Eclipse.UI.csproj" />
+    <ProjectReference Include="..\Eclipse.Voice\Eclipse.Voice.csproj" />
+    <ProjectReference Include="..\Eclipse.AIRouter\Eclipse.AIRouter.csproj" />
+    <ProjectReference Include="..\Eclipse.Memory\Eclipse.Memory.csproj" />
+    <ProjectReference Include="..\Eclipse.Automation\Eclipse.Automation.csproj" />
+    <ProjectReference Include="..\Eclipse.Browser\Eclipse.Browser.csproj" />
+    <ProjectReference Include="..\Eclipse.WindowsControl\Eclipse.WindowsControl.csproj" />
+    <ProjectReference Include="..\Eclipse.Plugins\Eclipse.Plugins.csproj" />
+    <ProjectReference Include="..\Eclipse.Utilities\Eclipse.Utilities.csproj" />
+  </ItemGroup>
+
+</Project>
