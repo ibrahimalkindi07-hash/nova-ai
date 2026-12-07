@@ -18,6 +18,7 @@ Eclipse/
 ├── data/                      # Persistent data (Data)
 ├── assets/                    # Static assets (Assets)
 └── src/
+    ├── Eclipse.Configuration/ # Centralized configuration system
     ├── Eclipse.Core/          # Central orchestrator
     ├── Eclipse.UI/            # User interface layer
     ├── Eclipse.Voice/         # Voice input/output
@@ -57,8 +58,22 @@ dotnet build Eclipse.sln
 dotnet run --project src/Eclipse.App/Eclipse.App.csproj
 ```
 
+## Configuration
+
+`Eclipse.Configuration` is the single source of truth for settings across all
+modules. It loads/saves `config/appsettings.json`, which holds:
+
+- **General** — app name, environment, version
+- **Paths** — config/data/logs/assets/plugins locations
+- **ApiKeys** — placeholder-only slots for future AI providers (no real keys)
+- **Voice** — engine, language, rate, volume
+- **Theme** — UI mode, accent color, font
+- **Models** — placeholder AI model/provider settings for the AI Router
+
+See `src/Eclipse.Configuration/README.md` for usage details.
+
 ## Status
 
-**Phase 1 — Foundation & Project Structure.** No AI integration, automation
-logic, memory logic, or plugin implementations exist yet. This is scaffolding
-only, by design.
+**Phase 1 — Foundation & Project Structure**, plus a centralized
+**Configuration System**. No AI integration, automation logic, memory logic,
+or plugin implementations exist yet. This is scaffolding only, by design.
