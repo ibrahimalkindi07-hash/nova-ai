@@ -35,6 +35,7 @@ import json
 import hashlib
 import subprocess
 import webbrowser
+import urllib.parse
 import datetime
 import threading
 import queue
@@ -42,12 +43,16 @@ import queue
 import tkinter as tk
 from tkinter import scrolledtext, messagebox, simpledialog
 
-import pyttsx3
+try:
+    import pyttsx3
+    TTS_AVAILABLE = True
+except ImportError:
+    TTS_AVAILABLE = False
 
 try:
     import speech_recognition as sr
     import sounddevice as sd
-    import numpy as np
+    import numpy  # required by sounddevice
     VOICE_AVAILABLE = True
 except ImportError:
     VOICE_AVAILABLE = False
@@ -149,16 +154,25 @@ speaking_event = threading.Event()
 
 
 def tts_worker():
-    engine = pyttsx3.init()
-    engine.setProperty("rate", 175)
+    if not TTS_AVAILABLE:
+        return
+    try:
+        engine = pyttsx3.init()
+        engine.setProperty("rate", 175)
+    except Exception:
+        return
     while True:
         text = tts_queue.get()
         if text is None:
             break
         speaking_event.set()
-        engine.say(text)
-        engine.runAndWait()
-        speaking_event.clear()
+        try:
+            engine.say(text)
+            engine.runAndWait()
+        except Exception:
+            pass
+        finally:
+            speaking_event.clear()
 
 
 threading.Thread(target=tts_worker, daemon=True).start()
@@ -283,7 +297,7 @@ def find_installed_app(name: str):
     for base in search_dirs:
         if not os.path.isdir(base):
             continue
-        for root_dir, _dirs, files in os.walk(base):
+        for root_dir, _, files in os.walk(base):
             for f in files:
                 if f.lower().endswith((".lnk", ".exe")):
                     display = os.path.splitext(f)[0]
@@ -317,6 +331,7 @@ class JarvisGUI:
     def __init__(self, root):
         self.root = root
         self.cfg = load_config()
+        self.api_key = self.cfg.get("api_key", "")
         self.pending_action = None
         self.continuous_mode = tk.BooleanVar(value=False)
 
@@ -406,7 +421,7 @@ class JarvisGUI:
             insertbackground=FG, relief="solid", bd=1
         )
         self.entry.pack(side="left", expand=True, fill="x", ipady=7, padx=(0, 8))
-        self.entry.bind("<Return>", lambda e: self.submit_text())
+        self.entry.bind("<Return>", lambda _e: self.submit_text())
         self.entry.focus()
 
         tk.Button(
@@ -456,6 +471,7 @@ class JarvisGUI:
 
     def save_key(self):
         key = self.key_entry.get().strip()
+        self.api_key = key
         self.cfg["api_key"] = key
         save_config(self.cfg)
         if not ANTHROPIC_AVAILABLE:
@@ -515,14 +531,26 @@ class JarvisGUI:
 
     # -- logging / speaking -----------------------------------------------
     def append_log(self, who, text):
-        self.log.configure(state="normal")
-        self.log.insert(tk.END, f"{who}: {text}\n\n")
-        self.log.see(tk.END)
-        self.log.configure(state="disabled")
+        if threading.current_thread() is not threading.main_thread():
+            try:
+                self.root.after(0, self.append_log, who, text)
+            except tk.TclError:
+                pass
+            return
+        try:
+            if not self.root.winfo_exists():
+                return
+            self.log.configure(state="normal")
+            self.log.insert(tk.END, f"{who}: {text}\n\n")
+            self.log.see(tk.END)
+            self.log.configure(state="disabled")
+        except tk.TclError:
+            pass
 
     def say_and_log(self, text):
         self.append_log("JARVIS", text)
-        tts_queue.put(text)
+        if TTS_AVAILABLE:
+            tts_queue.put(text)
 
     # -- text input --------------------------------------------------------
     def submit_text(self):
@@ -542,13 +570,16 @@ class JarvisGUI:
                 return
             self.say_and_log("Hands-free mode on. I'll keep listening after each reply.")
             self.mic_btn.configure(state="disabled")
-            self.start_listen(auto=True)
+            self._schedule_next_listen()
         else:
             self.say_and_log("Hands-free mode off.")
-            self.mic_btn.configure(state="normal")
+            if not self.is_listening:
+                self.mic_btn.configure(state="normal", text="🎤 SPEAK")
 
     # -- voice input --------------------------------------------------------
     def start_listen(self, auto=False):
+        if self.is_listening or not VOICE_AVAILABLE:
+            return
         if not auto:
             self.mic_btn.configure(state="disabled", text="Listening...")
         self.set_status("● LISTENING", AMBER)
@@ -557,24 +588,40 @@ class JarvisGUI:
 
     def _listen_thread(self, auto):
         text = self.listen_voice()
-        self.root.after(0, self._on_voice_result, text, auto)
+        try:
+            self.root.after(0, self._on_voice_result, text, auto)
+        except tk.TclError:
+            pass
 
     def _on_voice_result(self, text, auto):
         self.is_listening = False
-        if not auto:
-            self.mic_btn.configure(state="normal", text="🎤 Speak")
+        if not self.continuous_mode.get():
+            self.mic_btn.configure(state="normal", text="🎤 SPEAK")
         self.set_status("● READY", FG)
         if text:
             self.append_log("You", text)
             threading.Thread(target=self._process_and_continue, args=(text,), daemon=True).start()
         elif self.continuous_mode.get():
             # nothing heard, just keep listening
-            self.start_listen(auto=True)
+            self._schedule_next_listen()
+
+    def _schedule_next_listen(self):
+        try:
+            if not self.continuous_mode.get() or not self.root.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        if speaking_event.is_set() or not tts_queue.empty():
+            self.root.after(150, self._schedule_next_listen)
+            return
+        self.start_listen(auto=True)
 
     def _process_and_continue(self, command):
         self.handle_command(command)
-        if self.continuous_mode.get() and self.root.winfo_exists():
-            self.root.after(300, self.start_listen, True)
+        try:
+            self.root.after(0, self._schedule_next_listen)
+        except tk.TclError:
+            pass
 
     def listen_voice(self) -> str:
         recognizer = sr.Recognizer()
@@ -589,12 +636,12 @@ class JarvisGUI:
         except sr.UnknownValueError:
             return ""
         except Exception as e:
-            self.root.after(0, self.say_and_log, f"Microphone error: {e}")
+            self.say_and_log(f"Microphone error: {e}")
             return ""
 
     # -- AI fallback (optional) ---------------------------------------------
     def ask_ai(self, question: str) -> str:
-        key = self.cfg.get("api_key") or self.key_entry.get().strip()
+        key = self.api_key
         if not key or not ANTHROPIC_AVAILABLE:
             return ("I didn't understand that as a command. Try 'open notepad', "
                     "'search for cats', or 'what's the time'. "
@@ -612,6 +659,9 @@ class JarvisGUI:
             return f"I couldn't reach the AI service. Error: {e}"
 
     # -- command handling -----------------------------------------------------
+    def _run_hidden(self, args):
+        subprocess.run(args, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
     def handle_command(self, command: str):
         command = command.lower().strip()
         if not command:
@@ -620,12 +670,12 @@ class JarvisGUI:
         # confirmations for risky actions take priority
         if command in ("confirm shutdown", "yes shutdown") and self.pending_action == "shutdown":
             self.say_and_log("Shutting down the PC now.")
-            os.system("shutdown /s /t 5")
+            self._run_hidden(["shutdown", "/s", "/t", "5"])
             self.pending_action = None
             return
         if command in ("confirm restart", "yes restart") and self.pending_action == "restart":
             self.say_and_log("Restarting the PC now.")
-            os.system("shutdown /r /t 5")
+            self._run_hidden(["shutdown", "/r", "/t", "5"])
             self.pending_action = None
             return
 
@@ -662,14 +712,15 @@ class JarvisGUI:
 
         # open apps / websites / folders
         if command.startswith("open "):
-            target = command.replace("open ", "").strip()
+            target = command[len("open "):].strip()
             if target in WEBSITES:
                 self.say_and_log(f"Opening {target}")
                 webbrowser.open(WEBSITES[target])
                 return
-            if target in FOLDERS:
-                self.say_and_log(f"Opening your {target} folder")
-                os.startfile(FOLDERS[target])
+            folder_key = target[:-len(" folder")].strip() if target.endswith(" folder") else target
+            if folder_key in FOLDERS:
+                self.say_and_log(f"Opening your {folder_key} folder")
+                os.startfile(FOLDERS[folder_key])
                 return
             if target in APPS:
                 self.say_and_log(f"Opening {target}")
@@ -698,14 +749,17 @@ class JarvisGUI:
 
         # close apps
         if command.startswith("close "):
-            target = command.replace("close ", "").strip()
+            target = command[len("close "):].strip()
             exe_map = {
-                "notepad": "notepad.exe", "calculator": "calculator.exe",
-                "chrome": "chrome.exe", "vscode": "Code.exe", "cmd": "cmd.exe",
+                "notepad": "notepad.exe",
+                "calculator": "CalculatorApp.exe",
+                "chrome": "chrome.exe",
+                "vscode": "Code.exe",
+                "cmd": "cmd.exe",
             }
             exe = exe_map.get(target)
             if exe:
-                os.system(f"taskkill /f /im {exe}")
+                self._run_hidden(["taskkill", "/f", "/im", exe])
                 self.say_and_log(f"Closing {target}")
             else:
                 self.say_and_log(f"I don't know the process name for {target}.")
@@ -713,9 +767,10 @@ class JarvisGUI:
 
         # web search
         if command.startswith("search for ") or command.startswith("search "):
-            query = command.replace("search for ", "").replace("search ", "").strip()
+            prefix = "search for " if command.startswith("search for ") else "search "
+            query = command[len(prefix):].strip()
             self.say_and_log(f"Searching for {query}")
-            webbrowser.open(f"https://www.google.com/search?q={query}")
+            webbrowser.open(f"https://www.google.com/search?q={urllib.parse.quote_plus(query)}")
             return
 
         # volume control (uses Windows media keys, no extra install needed)
@@ -775,12 +830,12 @@ class JarvisGUI:
         # lock / sleep / shutdown / restart
         if "lock" in command and "pc" in command:
             self.say_and_log("Locking your PC")
-            os.system("rundll32.exe user32.dll,LockWorkStation")
+            self._run_hidden(["rundll32.exe", "user32.dll,LockWorkStation"])
             return
 
         if "sleep" in command and ("pc" in command or "computer" in command):
             self.say_and_log("Putting the PC to sleep")
-            os.system("rundll32.exe powrprof.dll,SetSuspendState 0,1,0")
+            self._run_hidden(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
             return
 
         if "shutdown pc" in command or "shut down pc" in command or "shutdown computer" in command:
@@ -795,7 +850,10 @@ class JarvisGUI:
 
         if any(word in command for word in ["exit", "quit", "close jarvis"]):
             self.say_and_log("Goodbye!")
-            self.root.after(500, self.root.destroy)
+            try:
+                self.root.after(0, lambda: self.root.after(500, self.root.destroy))
+            except tk.TclError:
+                pass
             return
 
         # fallback: ask the AI if a key is configured, otherwise give a hint
@@ -803,10 +861,10 @@ class JarvisGUI:
         self.say_and_log(response)
 
     def _send_media_key(self, keycode):
-        # Uses Windows SendKeys to simulate a media key press - no extra packages needed
-        os.system(
-            f'powershell -command "(New-Object -ComObject WScript.Shell).SendKeys([char]{keycode})"'
-        )
+        import ctypes
+        KEYEVENTF_KEYUP = 0x0002
+        ctypes.windll.user32.keybd_event(keycode, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(keycode, 0, KEYEVENTF_KEYUP, 0)
 
 
 if __name__ == "__main__":

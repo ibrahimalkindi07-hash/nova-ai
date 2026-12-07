@@ -1,3 +1,3 @@
-# Nova AI — v1.0 (Jarvis)
+# Nova AI — v1.2 (Jarvis)
 
-Python Tkinter voice assistant (v1.0).
+Updated Jarvis Python voice assistant with `run_jarvis.bat` launcher.
