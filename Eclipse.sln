@@ -2,6 +2,8 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Eclipse.Logging", "src\Eclipse.Logging\Eclipse.Logging.csproj", "{B1767B25-EB6D-4E0E-A4D1-DA0ED9747715}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Eclipse.Configuration", "src\Eclipse.Configuration\Eclipse.Configuration.csproj", "{C5063F43-97F3-4225-9BFB-B1B7570D4E5A}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Eclipse.Core", "src\Eclipse.Core\Eclipse.Core.csproj", "{5894E631-3DF5-4757-84E3-00FB31A48D4A}"
@@ -32,6 +34,10 @@ Global
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B1767B25-EB6D-4E0E-A4D1-DA0ED9747715}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B1767B25-EB6D-4E0E-A4D1-DA0ED9747715}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B1767B25-EB6D-4E0E-A4D1-DA0ED9747715}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B1767B25-EB6D-4E0E-A4D1-DA0ED9747715}.Release|Any CPU.Build.0 = Release|Any CPU
 		{C5063F43-97F3-4225-9BFB-B1B7570D4E5A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{C5063F43-97F3-4225-9BFB-B1B7570D4E5A}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C5063F43-97F3-4225-9BFB-B1B7570D4E5A}.Release|Any CPU.ActiveCfg = Release|Any CPU

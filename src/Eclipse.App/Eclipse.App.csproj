@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Eclipse.Configuration\Eclipse.Configuration.csproj" />
+    <ProjectReference Include="..\Eclipse.Logging\Eclipse.Logging.csproj" />
     <ProjectReference Include="..\Eclipse.Core\Eclipse.Core.csproj" />
     <ProjectReference Include="..\Eclipse.UI\Eclipse.UI.csproj" />
     <ProjectReference Include="..\Eclipse.Voice\Eclipse.Voice.csproj" />

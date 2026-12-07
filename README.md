@@ -19,6 +19,7 @@ Eclipse/
 ├── assets/                    # Static assets (Assets)
 └── src/
     ├── Eclipse.Configuration/ # Centralized configuration system
+    ├── Eclipse.Logging/       # Centralized logging system
     ├── Eclipse.Core/          # Central orchestrator
     ├── Eclipse.UI/            # User interface layer
     ├── Eclipse.Voice/         # Voice input/output
@@ -72,8 +73,23 @@ modules. It loads/saves `config/appsettings.json`, which holds:
 
 See `src/Eclipse.Configuration/README.md` for usage details.
 
+## Logging
+
+`Eclipse.Logging` is the single logging system every module writes through.
+It covers startup, shutdown, information, warnings, and errors, all
+formatted as one readable line:
+
+```
+[2026-08-07 11:52:03] [INFO] [Core] Eclipse foundation loaded successfully.
+```
+
+Logs go to both the console (color-coded by severity) and a daily file in
+`logs/eclipse-yyyy-MM-dd.log`. See `src/Eclipse.Logging/README.md` for usage
+details.
+
 ## Status
 
 **Phase 1 — Foundation & Project Structure**, plus a centralized
-**Configuration System**. No AI integration, automation logic, memory logic,
-or plugin implementations exist yet. This is scaffolding only, by design.
+**Configuration System** and a centralized **Logging System**. No AI
+integration, automation logic, memory logic, or plugin implementations
+exist yet. This is scaffolding only, by design.

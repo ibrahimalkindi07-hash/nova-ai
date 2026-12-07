@@ -4,6 +4,7 @@ obj/
 *.user
 
 ## Logs & data (runtime-generated)
+logs/*.log
 logs/*
 !logs/.gitkeep
 data/*
