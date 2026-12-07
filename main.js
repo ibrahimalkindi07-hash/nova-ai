@@ -100,6 +100,15 @@ ipcMain.handle("update-minibar-state", (event, state) => {
   if (miniBar && !miniBar.isDestroyed()) miniBar.webContents.send("minibar-state", state);
 });
 
+let micMuted = false;
+ipcMain.handle("toggle-mute", () => {
+  micMuted = !micMuted;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("mic-muted-changed", micMuted);
+  }
+  return micMuted;
+});
+
 const crypto = require("crypto");
 
 function hashCode(code) {
@@ -134,9 +143,112 @@ ipcMain.handle("config-set", (event, partial) => {
 });
 
 // ---------------------------------------------------------------------------
+// Long-term memory - explicit facts the user asks Eclipse to remember
+// (preferences, projects, habits), persisted across sessions/restarts.
+// ---------------------------------------------------------------------------
+ipcMain.handle("memory-get", () => loadConfig().longTermMemory || []);
+ipcMain.handle("memory-add", (event, fact) => {
+  const cfg = loadConfig();
+  cfg.longTermMemory = cfg.longTermMemory || [];
+  cfg.longTermMemory.push(fact);
+  saveConfig(cfg);
+  return cfg.longTermMemory;
+});
+ipcMain.handle("memory-clear", () => {
+  const cfg = loadConfig();
+  cfg.longTermMemory = [];
+  saveConfig(cfg);
+  return [];
+});
+
+// ---------------------------------------------------------------------------
 // Gemini API proxy - runs in main process so the key never touches devtools
 // ---------------------------------------------------------------------------
-ipcMain.handle("ask-gemini", async (event, { question, key }) => {
+// Lightweight "what are you doing" awareness - reads just the active window's
+// title (e.g. "Chrome - YouTube", "VS Code - main.js"). No screen capture,
+// no images, no cost per check - just text, and much more private than
+// watching your actual screen.
+// ---------------------------------------------------------------------------
+function getActiveWindowTitle() {
+  return new Promise((resolve) => {
+    if (process.platform !== "win32") return resolve(null);
+    const psCmd =
+      "Add-Type @'\n" +
+      "using System;using System.Runtime.InteropServices;using System.Text;\n" +
+      "public class W{[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();" +
+      "[DllImport(\"user32.dll\")]public static extern int GetWindowText(IntPtr h,StringBuilder s,int c);}\n" +
+      "'@; $h=[W]::GetForegroundWindow(); $sb=New-Object System.Text.StringBuilder 256; " +
+      "[W]::GetWindowText($h,$sb,256) | Out-Null; $sb.ToString()";
+    exec(`powershell -command "${psCmd}"`, { timeout: 3000 }, (err, stdout) => {
+      resolve(err ? null : stdout.trim() || null);
+    });
+  });
+}
+
+ipcMain.handle("get-active-context", async () => {
+  const title = await getActiveWindowTitle();
+  return { windowTitle: title };
+});
+
+
+ipcMain.handle("classify-intent", async (event, { text, key }) => {
+  const classifierPrompt =
+    "You classify a single message into a PC-control action, or decide it's " +
+    "just conversation. Respond with ONLY compact JSON, nothing else.\n\n" +
+    'Possible actions: "open" (target: app/website/folder name), "close" ' +
+    '(target), "search" (target: query), "volume_up", "volume_down", "mute", ' +
+    '"screenshot", "lock_pc", "sleep_pc", "shutdown_pc", "restart_pc", ' +
+    '"install" (target: app name), "none" (just normal conversation).\n\n' +
+    'Format: {"action":"open","target":"notepad"} or {"action":"none"}\n\n' +
+    `Message: "${text}"`;
+
+  const payload = JSON.stringify({
+    contents: [{ role: "user", parts: [{ text: classifierPrompt }] }],
+  });
+
+  try {
+    const body = await new Promise((resolve, reject) => {
+      const req = https.request(
+        {
+          hostname: "generativelanguage.googleapis.com",
+          path: "/v1beta/models/gemini-flash-lite-latest:generateContent",
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key,
+            "Content-Length": Buffer.byteLength(payload),
+          },
+        },
+        (res) => {
+          let b = "";
+          res.on("data", (c) => (b += c));
+          res.on("end", () => resolve(b));
+        }
+      );
+      req.on("error", reject);
+      req.write(payload);
+      req.end();
+    });
+    const data = JSON.parse(body);
+    const raw = data.candidates[0].content.parts[0].text.trim();
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    return jsonMatch ? JSON.parse(jsonMatch[0]) : { action: "none" };
+  } catch {
+    return { action: "none" };
+  }
+});
+
+ipcMain.handle("ask-gemini", async (event, { question, key, history, memory, activeContext }) => {
+  const memoryBlock = (memory && memory.length)
+    ? "\n\nThings you know about the user from past sessions (long-term memory):\n" +
+      memory.map((m) => `- ${m}`).join("\n")
+    : "";
+
+  const contextBlock = activeContext && activeContext.windowTitle
+    ? `\n\nRight now the user is in this window: "${activeContext.windowTitle}". ` +
+      "Use this only if it's actually relevant to their message - don't mention it otherwise."
+    : "";
+
   const systemPrompt =
     "You are Eclipse, a sharp, confident desktop assistant with an edge to " +
     "your personality - cool, a little dangerous, and genuinely fun to talk " +
@@ -144,11 +256,23 @@ ipcMain.handle("ask-gemini", async (event, { question, key }) => {
     "naturally - don't force a joke into every reply, but don't be flat or " +
     "robotic either. Keep replies short and punchy (1-3 sentences unless " +
     "asked for more), talk like a capable, quick-witted ally who's got " +
-    "things handled, not a customer service bot.";
+    "things handled, not a customer service bot." +
+    memoryBlock + contextBlock;
+
+  // Short-term memory: fold recent conversation turns in as real chat
+  // history, not just the latest message, so Eclipse has continuity and
+  // can resolve "it"/"that"/"the previous one" correctly.
+  const contents = [];
+  if (history && history.length) {
+    for (const turn of history) {
+      contents.push({ role: turn.role === "user" ? "user" : "model", parts: [{ text: turn.text }] });
+    }
+  }
+  contents.push({ role: "user", parts: [{ text: question }] });
 
   const payload = JSON.stringify({
     system_instruction: { parts: [{ text: systemPrompt }] },
-    contents: [{ role: "user", parts: [{ text: question }] }],
+    contents,
   });
 
   const doRequest = () =>
@@ -307,6 +431,39 @@ const FOLDERS = {
   pictures: path.join(os.homedir(), "Pictures"),
 };
 
+// Curated safe list - only known, verified apps from Microsoft's own winget
+// catalog. Deliberately NOT open-ended, so Eclipse can never be tricked into
+// fetching or running an arbitrary file from the internet.
+const WINGET_APPS = {
+  discord: "Discord.Discord",
+  chrome: "Google.Chrome",
+  spotify: "Spotify.Spotify",
+  vlc: "VideoLAN.VLC",
+  steam: "Valve.Steam",
+  zoom: "Zoom.Zoom",
+  "vs code": "Microsoft.VisualStudioCode",
+  firefox: "Mozilla.Firefox",
+  obs: "OBSProject.OBSStudio",
+};
+
+ipcMain.handle("confirm-install", (event, name) => {
+  const pkgId = WINGET_APPS[name];
+  if (!pkgId) return false;
+  exec(
+    `winget install --id ${pkgId} -e --accept-package-agreements --accept-source-agreements`,
+    { timeout: 5 * 60 * 1000 },
+    (err) => {
+      const msg = err
+        ? `The install for ${name} didn't finish cleanly - you may need to run it manually.`
+        : `${name} finished installing.`;
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("install-complete", msg);
+      }
+    }
+  );
+  return true;
+});
+
 ipcMain.handle("run-command", async (event, cmd) => {
   const target = cmd.toLowerCase().trim();
 
@@ -347,6 +504,14 @@ ipcMain.handle("run-command", async (event, cmd) => {
   if (target.includes("volume down")) return sendMediaKey(174, "Turning the volume down");
   if (target.includes("mute")) return sendMediaKey(173, "Toggling mute");
   if (target.includes("play") || target.includes("pause")) return sendMediaKey(179, "Toggling play/pause");
+
+  if (target.startsWith("install ")) {
+    const name = target.slice(8).trim();
+    if (WINGET_APPS[name]) {
+      return `NEEDS_CONFIRM_INSTALL:${name}`;
+    }
+    return `I don't have a verified installer mapped for "${name}" yet - I can only install from a curated safe list right now.`;
+  }
 
   if (target.includes("screenshot")) return takeScreenshot();
 
@@ -413,12 +578,28 @@ function walkForShortcuts(dir) {
 }
 
 function takeScreenshot() {
-  const outPath = path.join(
-    os.homedir(),
-    "Desktop",
-    `screenshot_${new Date().toISOString().replace(/[:.]/g, "-")}.png`
-  );
-  const psCmd = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $bmp.Save('${outPath.replace(/\\/g, "\\\\")}')`;
-  exec(`powershell -command "${psCmd}"`);
-  return `Screenshot saved to your Desktop`;
+  return new Promise((resolve) => {
+    const outPath = path.join(
+      os.homedir(),
+      "Desktop",
+      `screenshot_${new Date().toISOString().replace(/[:.]/g, "-")}.png`
+    );
+    const scriptPath = path.join(__dirname, "redact_screenshot.ps1");
+    execFile(
+      "powershell",
+      ["-ExecutionPolicy", "Bypass", "-File", scriptPath, "-OutPath", outPath],
+      { timeout: 20000 },
+      (err, stdout) => {
+        if (err) {
+          resolve("I couldn't take a screenshot - something went wrong running the capture script.");
+          return;
+        }
+        if (stdout.includes("REDACTED_OK")) {
+          resolve("Screenshot saved to your Desktop - I blacked out anything that looked like a password, key, or card number. Worth a quick glance before sharing it, since this isn't perfect.");
+        } else {
+          resolve("Screenshot saved to your Desktop. Heads up: on-device text-redaction wasn't available on this PC, so nothing was blurred - double check before sharing it.");
+        }
+      }
+    );
+  });
 }

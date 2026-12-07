@@ -158,9 +158,8 @@ async function startApp() {
 
 function tickClock() {
   const now = new Date();
-  document.getElementById("clock").textContent =
-    now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " | " +
-    now.toLocaleDateString([], { month: "short", day: "2-digit", year: "numeric" });
+  const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  document.getElementById("clock").textContent = time;
 }
 
 async function pollStats() {
@@ -172,6 +171,8 @@ async function pollStats() {
   setBar("batt", s.battery);
   document.getElementById("netVal").textContent = s.online ? "Online" : "Offline";
   document.getElementById("netBar").style.width = s.online ? "100%" : "0%";
+  const tag = document.getElementById("tagOnline");
+  if (tag) tag.classList.toggle("on", !!s.online);
 }
 function setBar(prefix, value) {
   const val = document.getElementById(prefix + "Val");
@@ -188,6 +189,7 @@ function setBar(prefix, value) {
 // ---------------------------------------------------------------------------
 // Chat log + orb state
 // ---------------------------------------------------------------------------
+let messageCount = 0;
 function addMsg(who, text) {
   const log = document.getElementById("log");
   const div = document.createElement("div");
@@ -195,32 +197,145 @@ function addMsg(who, text) {
   div.innerHTML = `<span class="who ${who === "ECLIPSE" ? "eclipse" : "user"}">${who}</span>${escapeHtml(text)}`;
   log.appendChild(div);
   log.scrollTop = log.scrollHeight;
+  messageCount++;
+  const counterEl = document.getElementById("msgCount");
+  if (counterEl) counterEl.textContent = messageCount;
 }
 function escapeHtml(s) {
   return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 }
 
+let currentOrbState = "ready";
 function setOrbState(state) {
-  const orb = document.getElementById("orb");
+  currentOrbState = state;
   const caption = document.getElementById("statusCaption");
   const dot = document.getElementById("statusDot");
   if (state === "speaking") {
     caption.textContent = "S P E A K I N G . . .";
     caption.style.color = "#ff7a1a";
     dot.style.color = "#ff7a1a";
-    orb.style.transform = "scale(1.15)";
   } else if (state === "listening") {
     caption.textContent = "L I S T E N I N G . . .";
     caption.style.color = "var(--amber)";
     dot.style.color = "var(--amber)";
-    orb.style.transform = "scale(1)";
   } else {
     caption.textContent = "R E A D Y";
-    caption.style.color = "var(--red)";
-    dot.style.color = "var(--red)";
-    orb.style.transform = "scale(1)";
+    caption.style.color = "var(--purple)";
+    dot.style.color = "var(--purple)";
   }
   window.eclipse.updateMiniBarState(state);
+}
+
+// ---------------------------------------------------------------------------
+// Particle-network sphere - replaces the old flat gradient orb
+// ---------------------------------------------------------------------------
+const pCanvas = document.getElementById("particleCanvas");
+const pCtx = pCanvas.getContext("2d");
+let pNodes = [];
+
+function initParticleSphere() {
+  const n = 90;
+  pNodes = [];
+  for (let i = 0; i < n; i++) {
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    pNodes.push({ theta, phi, twinklePhase: Math.random() * Math.PI * 2 });
+  }
+}
+initParticleSphere();
+
+function resizeParticleCanvas() {
+  const rect = pCanvas.parentElement.getBoundingClientRect();
+  pCanvas.width = rect.width;
+  pCanvas.height = rect.height;
+}
+resizeParticleCanvas();
+addEventListener("resize", resizeParticleCanvas);
+
+let sphereRotation = 0;
+function drawParticleSphere() {
+  const w = pCanvas.width, h = pCanvas.height;
+  pCtx.clearRect(0, 0, w, h);
+  const cx = w / 2, cy = h / 2;
+  const radius = Math.min(w, h) * 0.28;
+
+  const colors = {
+    ready: [178, 107, 255],
+    listening: [255, 176, 0],
+    speaking: [255, 122, 26],
+  };
+  const [r, g, b] = colors[currentOrbState] || colors.ready;
+
+  sphereRotation += currentOrbState === "listening" ? 0.006 : 0.0025;
+
+  const projected = pNodes.map((node) => {
+    const theta = node.theta + sphereRotation;
+    const x = Math.sin(node.phi) * Math.cos(theta);
+    const y = Math.cos(node.phi);
+    const z = Math.sin(node.phi) * Math.sin(theta);
+    const scale = 1 / (2 - z);
+    return {
+      x: cx + x * radius * scale,
+      y: cy + y * radius * scale,
+      z, scale,
+      twinkle: 0.5 + 0.5 * Math.sin(Date.now() / 800 + node.twinklePhase),
+    };
+  });
+
+  // connecting lines between nearby nodes
+  for (let i = 0; i < projected.length; i++) {
+    for (let j = i + 1; j < projected.length; j++) {
+      const a = projected[i], bN = projected[j];
+      const dx = a.x - bN.x, dy = a.y - bN.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < radius * 0.35) {
+        const alpha = (1 - dist / (radius * 0.35)) * 0.25 * ((a.scale + bN.scale) / 2);
+        pCtx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
+        pCtx.lineWidth = 0.6;
+        pCtx.beginPath();
+        pCtx.moveTo(a.x, a.y);
+        pCtx.lineTo(bN.x, bN.y);
+        pCtx.stroke();
+      }
+    }
+  }
+
+  // nodes themselves
+  for (const p of projected) {
+    const size = 1.1 * p.scale;
+    const alpha = 0.35 + 0.5 * p.twinkle * p.scale;
+    pCtx.beginPath();
+    pCtx.arc(p.x, p.y, size, 0, Math.PI * 2);
+    pCtx.fillStyle = `rgba(${Math.min(255, r + 60)},${Math.min(255, g + 60)},${Math.min(255, b + 60)},${alpha})`;
+    pCtx.fill();
+  }
+
+  requestAnimationFrame(drawParticleSphere);
+}
+drawParticleSphere();
+
+// ---------------------------------------------------------------------------
+// Command Deck - quick-action buttons wired to real commands
+// ---------------------------------------------------------------------------
+document.querySelectorAll(".deckBtn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const cmd = btn.getAttribute("data-cmd");
+    addMsg("You", cmd);
+    processCommand(cmd);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Window-awareness toggle (controls whether active-window title is checked)
+// ---------------------------------------------------------------------------
+let awarenessEnabled = true;
+const awarenessBtn = document.getElementById("awarenessToggle");
+if (awarenessBtn) {
+  awarenessBtn.addEventListener("click", () => {
+    awarenessEnabled = !awarenessEnabled;
+    awarenessBtn.textContent = awarenessEnabled ? "Awareness: ON" : "Awareness: OFF";
+    awarenessBtn.classList.toggle("off", !awarenessEnabled);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -471,7 +586,7 @@ async function processCommand(text) {
   }
 
   // -- normal conversation, with short-term history + long-term memory + context --
-  const activeContext = await window.eclipse.getActiveContext();
+  const activeContext = awarenessEnabled ? await window.eclipse.getActiveContext() : null;
   const result = await window.eclipse.askGemini(
     text, geminiKey, conversationHistory, longTermMemory, activeContext
   );

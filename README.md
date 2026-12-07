@@ -1,3 +1,3 @@
-# Nova AI — v2.1 (Eclipse Electron)
+# Nova AI — v2.2 (Eclipse Electron)
 
-Electron desktop AI assistant core.
+Adds `minibar.html` compact bar and `redact_screenshot.ps1`.
