@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>ECLIPSE</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- Titlebar -->
+  <header class="titlebar" id="drag-region">
+    <div class="dots no-drag">
+      <span class="dot" id="dot-close" title="Close"></span>
+      <span class="dot" id="dot-min" title="Minimize"></span>
+      <span class="dot" id="dot-max" title="Maximize"></span>
+    </div>
+
+    <div class="brand">
+      <div class="brand-title">E C L I P S E</div>
+      <div class="brand-sub">personal desktop terminal &middot; local-first</div>
+    </div>
+
+    <div class="pills" id="pills">
+      <span class="pill" data-key="core">CORE</span>
+      <span class="pill" data-key="link">LINK</span>
+      <span class="pill" data-key="online">ONLINE</span>
+      <span class="pill" data-key="voice">VOICE</span>
+      <span class="pill" data-key="alive">ALIVE</span>
+    </div>
+
+    <div class="clock-block no-drag">
+      <button class="gear-btn" id="settings-btn" title="Settings">&#9881;</button>
+      <div class="clock" id="clock">00:00:00</div>
+    </div>
+  </header>
+
+  <!-- Main grid -->
+  <main class="grid">
+
+    <!-- LEFT COLUMN -->
+    <section class="col col-left">
+
+      <div class="panel">
+        <div class="panel-head"><span class="dot-sm"></span>SYSTEM DETAILS</div>
+        <div class="stat-list" id="stat-list">
+          <!-- stat rows injected by renderer.js -->
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">DIRECTIVES <span class="panel-count" id="directive-count">0</span></div>
+        <ul class="item-list" id="directive-list"></ul>
+        <form class="add-row" id="directive-form">
+          <input type="text" id="directive-input" placeholder="add a directive..." autocomplete="off" />
+          <button type="submit">+</button>
+        </form>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">DOCUMENTS</div>
+        <ul class="doc-list" id="doc-list"></ul>
+      </div>
+
+    </section>
+
+    <!-- CENTER -->
+    <section class="col col-center">
+      <canvas id="sphere" width="640" height="520"></canvas>
+
+      <div class="kpi">
+        <div class="kpi-number" id="kpi-number">0</div>
+        <div class="kpi-caption">MESSAGES THIS SESSION</div>
+        <div class="kpi-status" id="kpi-status">READY.</div>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN -->
+    <section class="col col-right">
+
+      <div class="panel">
+        <div class="panel-head">COMMAND DECK</div>
+        <div class="deck-grid">
+          <button class="deck-btn" data-cmd="screenshot">SCREENSHOT</button>
+          <button class="deck-btn" data-cmd="lock">LOCK PC</button>
+          <button class="deck-btn" data-cmd="notepad">NOTEPAD</button>
+          <button class="deck-btn" data-cmd="explorer">EXPLORER</button>
+          <button class="deck-btn" data-cmd="vol-up">VOL UP</button>
+          <button class="deck-btn" data-cmd="vol-down">VOL DOWN</button>
+          <button class="deck-btn" data-cmd="sleep">SLEEP PC</button>
+          <button class="deck-btn" data-cmd="time">TIME</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">SCHEDULE <span class="panel-count" id="schedule-count">0</span></div>
+        <ul class="item-list" id="schedule-list"></ul>
+        <form class="add-row" id="schedule-form">
+          <input type="text" id="schedule-time" placeholder="00:00" class="time-input" autocomplete="off" />
+          <input type="text" id="schedule-input" placeholder="add a schedule item..." autocomplete="off" />
+          <button type="submit">+</button>
+        </form>
+      </div>
+
+      <div class="panel panel-grow">
+        <div class="panel-head">ACTIVITY</div>
+        <ul class="activity-list" id="activity-list"></ul>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Bottom chat dock -->
+  <footer class="chat-dock">
+    <div class="chat-log" id="chat-log"></div>
+    <form class="chat-input-row" id="chat-form">
+      <button type="button" class="mic-btn" id="mic-btn" title="Speak">&#127908;</button>
+      <input type="text" id="chat-input" placeholder="Message Eclipse..." autocomplete="off" />
+      <button type="submit" class="send-btn">&#10148;</button>
+    </form>
+  </footer>
+
+  <!-- Settings modal -->
+  <div class="modal-backdrop" id="settings-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        SETTINGS
+        <button class="modal-close" id="settings-close">&times;</button>
+      </div>
+      <label class="modal-label">Gemini API key</label>
+      <input type="password" id="gemini-key-input" class="modal-input" placeholder="AIza..." />
+      <p class="modal-hint">Get a free key at aistudio.google.com/apikey. Stored locally only.</p>
+      <button class="modal-save" id="save-key-btn">Save key</button>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
