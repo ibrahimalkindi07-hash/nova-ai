@@ -1,640 +1,569 @@
-// =========================================================================
-// ECLIPSE renderer - all UI behavior lives here. No Node APIs used directly;
-// everything privileged goes through window.eclipseAPI (see preload.js).
-// =========================================================================
+// ---------------------------------------------------------------------------
+// Ember particle background
+// ---------------------------------------------------------------------------
+const canvas = document.getElementById("embers");
+const ctx = canvas.getContext("2d");
+function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+resize();
+addEventListener("resize", resize);
 
-const state = {
-  cfg: {},
-  mode: "idle", // idle | listening | speaking
-  messageCount: 0,
-  recognizing: false,
-};
+const embers = Array.from({ length: 40 }, () => ({
+  x: Math.random() * innerWidth,
+  y: innerHeight + Math.random() * innerHeight,
+  r: 0.6 + Math.random() * 1.8,
+  speed: 0.15 + Math.random() * 0.5,
+  drift: (Math.random() - 0.5) * 0.3,
+  glow: 0.15 + Math.random() * 0.35,
+}));
 
-// -------------------------------------------------------------------------
-// Titlebar dots (frameless window controls)
-// -------------------------------------------------------------------------
-document.getElementById("dot-close").onclick = () => window.eclipseAPI.windowControl("close");
-document.getElementById("dot-min").onclick = () => window.eclipseAPI.windowControl("minimize");
-document.getElementById("dot-max").onclick = () => window.eclipseAPI.windowControl("maximize");
+function drawEmbers() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const e of embers) {
+    e.y -= e.speed;
+    e.x += e.drift;
+    if (e.y < -10) { e.y = innerHeight + 10; e.x = Math.random() * innerWidth; }
+    const grad = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, e.r * 6);
+    grad.addColorStop(0, `rgba(255,80,60,${e.glow})`);
+    grad.addColorStop(1, "rgba(255,80,60,0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(e.x, e.y, e.r * 6, 0, 7); ctx.fill();
+    ctx.fillStyle = `rgba(255,180,120,${e.glow + 0.3})`;
+    ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill();
+  }
+  requestAnimationFrame(drawEmbers);
+}
+drawEmbers();
 
-// -------------------------------------------------------------------------
-// Clock
-// -------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Window controls
+// ---------------------------------------------------------------------------
+document.getElementById("minBtn").onclick = () => window.eclipse.minimizeWindow();
+document.getElementById("closeBtn").onclick = () => window.eclipse.closeWindow();
+
+// ---------------------------------------------------------------------------
+// Passcode gate
+// ---------------------------------------------------------------------------
+const lockEl = document.getElementById("lock");
+const lockInput = document.getElementById("lockInput");
+const lockBtn = document.getElementById("lockBtn");
+const lockMsg = document.getElementById("lockMsg");
+const lockHint = document.getElementById("lockHint");
+
+let creatingPasscode = false;
+let firstPasscodeEntry = null;
+
+async function initLock() {
+  const { hasPasscode } = await window.eclipse.passcodeStatus();
+  creatingPasscode = !hasPasscode;
+  lockHint.textContent = hasPasscode
+    ? "Enter your passcode to start Eclipse."
+    : "No passcode set yet. Create one now - only you should know it.";
+  lockInput.focus();
+}
+initLock();
+
+async function submitLock() {
+  const code = lockInput.value.trim();
+  if (code.length < 3) {
+    lockMsg.textContent = "Use at least 3 characters.";
+    return;
+  }
+  if (creatingPasscode) {
+    if (firstPasscodeEntry === null) {
+      firstPasscodeEntry = code;
+      lockHint.textContent = "Confirm your passcode:";
+      lockInput.value = "";
+      lockMsg.textContent = "";
+      return;
+    }
+    if (code !== firstPasscodeEntry) {
+      lockMsg.textContent = "Didn't match - try again.";
+      firstPasscodeEntry = null;
+      lockInput.value = "";
+      lockHint.textContent = "No passcode set yet. Create one now:";
+      return;
+    }
+    await window.eclipse.passcodeSet(code);
+    unlockApp();
+    return;
+  }
+  const ok = await window.eclipse.passcodeVerify(code);
+  if (ok) {
+    unlockApp();
+  } else {
+    lockMsg.textContent = "Incorrect passcode.";
+    lockInput.value = "";
+  }
+}
+lockBtn.onclick = submitLock;
+lockInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submitLock(); });
+
+function unlockApp() {
+  lockEl.style.display = "none";
+  runBootSequence();
+}
+
+// ---------------------------------------------------------------------------
+// Boot sequence
+// ---------------------------------------------------------------------------
+function runBootSequence() {
+  const boot = document.getElementById("boot");
+  boot.classList.add("active");
+  setTimeout(() => {
+    boot.classList.add("fadeOut");
+    setTimeout(() => {
+      boot.style.display = "none";
+      document.getElementById("app").style.display = "flex";
+      startApp();
+    }, 650);
+  }, 2000);
+}
+
+// ---------------------------------------------------------------------------
+// Main app logic
+// ---------------------------------------------------------------------------
+let geminiKey = "";
+let isListening = false;
+let isSpeaking = false;
+let handsFreeOn = false;
+let wakeWordOn = false;
+let recognizer = null;
+
+// Short-term memory: recent turns this session, so Eclipse has real
+// continuity and can resolve "it"/"that"/"the previous one" naturally.
+let conversationHistory = [];
+const MAX_HISTORY_TURNS = 12;
+
+// Long-term memory: explicit facts, persisted to disk across restarts.
+let longTermMemory = [];
+
+async function startApp() {
+  const cfg = await window.eclipse.getConfig();
+  geminiKey = cfg.geminiKey || "";
+  selectedVoiceName = cfg.voiceName || null;
+  document.getElementById("geminiKey").value = geminiKey;
+
+  longTermMemory = await window.eclipse.memoryGet();
+
+  addMsg("ECLIPSE", "Hey, I'm up and ready. Type something, hit Speak, or flip on Hands-free mode.");
+  speak("Hey, I'm Eclipse. What's up?");
+
+  tickClock();
+  setInterval(tickClock, 1000);
+  pollStats();
+  setInterval(pollStats, 3000);
+
+  setupSpeechRecognition();
+}
+
 function tickClock() {
   const now = new Date();
-  document.getElementById("clock").textContent = now.toLocaleTimeString([], { hour12: false });
+  document.getElementById("clock").textContent =
+    now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " | " +
+    now.toLocaleDateString([], { month: "short", day: "2-digit", year: "numeric" });
 }
-tickClock();
-setInterval(tickClock, 1000);
-
-// -------------------------------------------------------------------------
-// Status pills
-// -------------------------------------------------------------------------
-function refreshPills() {
-  const voiceOk = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
-  const map = {
-    core: true,
-    link: !!state.cfg.gemini_api_key,
-    online: navigator.onLine,
-    voice: voiceOk,
-    alive: true,
-  };
-  document.querySelectorAll(".pill").forEach((el) => {
-    el.classList.toggle("active", !!map[el.dataset.key]);
-  });
-}
-window.addEventListener("online", refreshPills);
-window.addEventListener("offline", refreshPills);
-
-// -------------------------------------------------------------------------
-// Particle-sphere network (the hero visual)
-// -------------------------------------------------------------------------
-class ParticleSphere {
-  constructor(canvas, count = 260) {
-    this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
-    this.points = [];
-    for (let i = 0; i < count; i++) {
-      let x, y, z, d;
-      do {
-        x = Math.random() * 2 - 1;
-        y = Math.random() * 2 - 1;
-        z = Math.random() * 2 - 1;
-        d = x * x + y * y + z * z;
-      } while (d > 1 || d < 0.04);
-      this.points.push({ x, y, z });
-    }
-    this.angleY = 0;
-    this.angleX = 0.3;
-    this.resize();
-    window.addEventListener("resize", () => this.resize());
-  }
-
-  resize() {
-    const rect = this.canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.max(1, rect.width * dpr);
-    this.canvas.height = Math.max(1, rect.height * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.w = rect.width;
-    this.h = rect.height;
-  }
-
-  colorFor(mode) {
-    if (mode === "listening") return [255, 207, 77]; // amber
-    if (mode === "speaking") return [255, 154, 77]; // orange
-    return [178, 107, 255]; // violet
-  }
-
-  frame(dt, mode) {
-    const speed = mode === "speaking" ? 0.5 : mode === "listening" ? 0.32 : 0.14;
-    this.angleY += dt * speed;
-    this.angleX += dt * 0.035;
-
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, this.w, this.h);
-    if (!this.w || !this.h) return;
-
-    const cx = this.w / 2, cy = this.h / 2;
-    const R = Math.min(this.w, this.h) * 0.37;
-    const cosY = Math.cos(this.angleY), sinY = Math.sin(this.angleY);
-    const cosX = Math.cos(this.angleX), sinX = Math.sin(this.angleX);
-    const now = performance.now();
-    const pulse =
-      mode === "speaking" ? 1 + 0.07 * Math.sin(now / 110) :
-      mode === "listening" ? 1 + 0.035 * Math.sin(now / 220) : 1;
-
-    const proj = [];
-    for (const p of this.points) {
-      const x1 = p.x * cosY + p.z * sinY;
-      const z1 = -p.x * sinY + p.z * cosY;
-      const y1 = p.y * cosX - z1 * sinX;
-      const z2 = p.y * sinX + z1 * cosX;
-      const scale = (1.7 / (1.7 + z2)) * pulse;
-      proj.push({
-        sx: cx + x1 * R * scale,
-        sy: cy + y1 * R * scale,
-        depth: (z2 + 1) / 2,
-      });
-    }
-
-    const [r, g, b] = this.colorFor(mode);
-    const maxDist2 = (R * 0.30) ** 2;
-
-    // connecting lines first, so dots sit on top
-    ctx.lineWidth = 1;
-    for (let i = 0; i < proj.length; i++) {
-      const a = proj[i];
-      for (let j = i + 1; j < proj.length; j++) {
-        const bpt = proj[j];
-        const dx = a.sx - bpt.sx, dy = a.sy - bpt.sy;
-        const dist2 = dx * dx + dy * dy;
-        if (dist2 < maxDist2) {
-          const t = 1 - dist2 / maxDist2;
-          const alpha = t * 0.16 * ((a.depth + bpt.depth) / 2);
-          ctx.strokeStyle = `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
-          ctx.beginPath();
-          ctx.moveTo(a.sx, a.sy);
-          ctx.lineTo(bpt.sx, bpt.sy);
-          ctx.stroke();
-        }
-      }
-    }
-
-    // dots
-    for (const p of proj) {
-      const size = 0.6 + p.depth * 1.7;
-      const alpha = 0.25 + p.depth * 0.65;
-      ctx.beginPath();
-      ctx.arc(p.sx, p.sy, size, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
-      ctx.fill();
-    }
-  }
-}
-
-const sphereCanvas = document.getElementById("sphere");
-sphereCanvas.style.filter = "drop-shadow(0 0 28px rgba(178,107,255,0.28))";
-const sphere = new ParticleSphere(sphereCanvas);
-
-let lastFrame = performance.now();
-function loop() {
-  const now = performance.now();
-  const dt = Math.min(0.05, (now - lastFrame) / 1000);
-  lastFrame = now;
-  sphere.frame(dt, state.mode);
-  requestAnimationFrame(loop);
-}
-requestAnimationFrame(loop);
-
-function setMode(mode) {
-  state.mode = mode;
-  sphereCanvas.style.filter = `drop-shadow(0 0 28px ${
-    mode === "listening" ? "rgba(255,207,77,0.30)" :
-    mode === "speaking" ? "rgba(255,154,77,0.30)" :
-    "rgba(178,107,255,0.28)"
-  })`;
-  const statusEl = document.getElementById("kpi-status");
-  statusEl.classList.remove("state-listening", "state-speaking");
-  if (mode === "listening") {
-    statusEl.textContent = "LISTENING...";
-    statusEl.classList.add("state-listening");
-  } else if (mode === "speaking") {
-    statusEl.textContent = "SPEAKING...";
-    statusEl.classList.add("state-speaking");
-  } else {
-    statusEl.textContent = "READY.";
-  }
-}
-
-// -------------------------------------------------------------------------
-// System stat sparklines
-// -------------------------------------------------------------------------
-const STAT_DEFS = [
-  { key: "cpu", label: "CPU" },
-  { key: "ram", label: "RAM" },
-  { key: "disk", label: "DISK" },
-  { key: "gpu", label: "GPU" },
-  { key: "battery", label: "BATTERY" },
-  { key: "internet", label: "INTERNET" },
-];
-const HISTORY_LEN = 40;
-const stats = {}; // key -> { current, target, history, valueEl, canvas, ctx }
-
-function buildStatRows() {
-  const list = document.getElementById("stat-list");
-  for (const def of STAT_DEFS) {
-    const row = document.createElement("div");
-    row.className = "stat-row";
-    row.innerHTML = `
-      <div class="stat-row-head">
-        <span class="stat-label">${def.label}</span>
-        <span class="stat-value" id="stat-val-${def.key}">--</span>
-      </div>
-      <canvas class="stat-canvas" id="stat-canvas-${def.key}"></canvas>
-    `;
-    list.appendChild(row);
-    const canvas = row.querySelector("canvas");
-    stats[def.key] = {
-      current: 0,
-      target: 0,
-      history: new Array(HISTORY_LEN).fill(0),
-      valueEl: row.querySelector(".stat-value"),
-      canvas,
-      ctx: canvas.getContext("2d"),
-    };
-  }
-}
-buildStatRows();
-
-function lerpColor(hex1, hex2, t) {
-  const c1 = parseInt(hex1.slice(1), 16), c2 = parseInt(hex2.slice(1), 16);
-  const r1 = (c1 >> 16) & 255, g1 = (c1 >> 8) & 255, b1 = c1 & 255;
-  const r2 = (c2 >> 16) & 255, g2 = (c2 >> 8) & 255, b2 = c2 & 255;
-  const r = Math.round(r1 + (r2 - r1) * t);
-  const g = Math.round(g1 + (g2 - g1) * t);
-  const b = Math.round(b1 + (b2 - b1) * t);
-  return `rgb(${r},${g},${b})`;
-}
-
-function drawSparkline(s, hot) {
-  const canvas = s.canvas;
-  const rect = canvas.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-  if (canvas.width !== rect.width * dpr || canvas.height !== rect.height * dpr) {
-    canvas.width = Math.max(1, rect.width * dpr);
-    canvas.height = Math.max(1, rect.height * dpr);
-  }
-  const ctx = s.ctx;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const w = rect.width, h = rect.height;
-  ctx.clearRect(0, 0, w, h);
-
-  const color = hot ? "#ffcf4d" : "#b26bff";
-  const n = s.history.length;
-  const pad = 2;
-  const step = (w - pad * 2) / (n - 1);
-  ctx.beginPath();
-  const pts = [];
-  s.history.forEach((v, i) => {
-    const x = pad + i * step;
-    const y = h - pad - (Math.max(0, Math.min(100, v)) / 100) * (h - pad * 2);
-    pts.push([x, y]);
-  });
-  ctx.moveTo(pad, h);
-  pts.forEach(([x, y]) => ctx.lineTo(x, y));
-  ctx.lineTo(w - pad, h);
-  ctx.closePath();
-  ctx.fillStyle = lerpColor(color, "#120b1c", 0.86);
-  ctx.fill();
-
-  ctx.beginPath();
-  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  const [lx, ly] = pts[pts.length - 1];
-  ctx.beginPath();
-  ctx.arc(lx, ly, 2, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.fill();
-}
-
-function animateStats() {
-  for (const key in stats) {
-    const s = stats[key];
-    s.current += (s.target - s.current) * 0.15;
-    s.history.push(s.current);
-    if (s.history.length > HISTORY_LEN) s.history.shift();
-
-    const hot = s.current > 88 && key !== "internet";
-    drawSparkline(s, hot);
-
-    if (key === "internet") {
-      s.valueEl.textContent = navigator.onLine ? "Online" : "Offline";
-    } else if (key === "battery" && s.target === null) {
-      s.valueEl.textContent = "N/A";
-    } else if (key === "gpu" && s.target === null) {
-      s.valueEl.textContent = "N/A";
-    } else {
-      s.valueEl.textContent = `${Math.round(s.current)}%`;
-    }
-  }
-  requestAnimationFrame(() => setTimeout(animateStats, 60));
-}
-animateStats();
 
 async function pollStats() {
-  try {
-    const data = await window.eclipseAPI.getStats();
-    stats.cpu.target = data.cpu ?? 0;
-    stats.ram.target = data.ram ?? 0;
-    stats.disk.target = data.disk ?? 0;
-    stats.gpu.target = data.gpu; // null -> shown as N/A
-    stats.battery.target = data.battery; // null -> shown as N/A
-    stats.internet.target = navigator.onLine ? 100 : 0;
-  } catch (e) {
-    // stats service unavailable this tick - keep showing last known values
+  const s = await window.eclipse.getSystemStats();
+  setBar("cpu", s.cpu);
+  setBar("ram", s.ram);
+  setBar("disk", s.disk);
+  setBar("gpu", s.gpu);
+  setBar("batt", s.battery);
+  document.getElementById("netVal").textContent = s.online ? "Online" : "Offline";
+  document.getElementById("netBar").style.width = s.online ? "100%" : "0%";
+}
+function setBar(prefix, value) {
+  const val = document.getElementById(prefix + "Val");
+  const bar = document.getElementById(prefix + "Bar");
+  if (value === null || value === undefined || isNaN(value)) {
+    val.textContent = "N/A";
+    bar.style.width = "0%";
+  } else {
+    val.textContent = Math.round(value) + "%";
+    bar.style.width = Math.min(100, Math.max(0, value)) + "%";
   }
-  setTimeout(pollStats, 2500);
-}
-pollStats();
-
-// -------------------------------------------------------------------------
-// Directives / Documents / Schedule (persisted via eclipseAPI config)
-// -------------------------------------------------------------------------
-function uid() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
-async function saveCfgPatch(patch) {
-  state.cfg = await window.eclipseAPI.configSet(patch);
-}
-
-function renderDirectives() {
-  const ul = document.getElementById("directive-list");
-  const items = state.cfg.directives || [];
-  document.getElementById("directive-count").textContent = items.length;
-  ul.innerHTML = "";
-  if (!items.length) {
-    ul.innerHTML = `<li class="empty-hint">nothing queued</li>`;
-    return;
-  }
-  items.forEach((item) => {
-    const li = document.createElement("li");
-    if (item.done) li.classList.add("done");
-    li.innerHTML = `
-      <span class="marker">${item.done ? "✓" : "›"}</span>
-      <span class="item-text">${escapeHtml(item.text)}</span>
-      <button class="remove-btn">&times;</button>
-    `;
-    li.querySelector(".item-text").onclick = () => {
-      item.done = !item.done;
-      saveCfgPatch({ directives: items });
-      renderDirectives();
-    };
-    li.querySelector(".remove-btn").onclick = () => {
-      const next = items.filter((i) => i.id !== item.id);
-      saveCfgPatch({ directives: next });
-      renderDirectives();
-    };
-    ul.appendChild(li);
-  });
-}
-
-function renderSchedule() {
-  const ul = document.getElementById("schedule-list");
-  const items = (state.cfg.schedule || []).slice().sort((a, b) => a.time.localeCompare(b.time));
-  document.getElementById("schedule-count").textContent = items.length;
-  ul.innerHTML = "";
-  if (!items.length) {
-    ul.innerHTML = `<li class="empty-hint">no scheduled items</li>`;
-    return;
-  }
-  items.forEach((item) => {
-    const li = document.createElement("li");
-    li.innerHTML = `
-      <span class="item-time">${escapeHtml(item.time)}</span>
-      <span class="item-text">${escapeHtml(item.text)}</span>
-      <button class="remove-btn">&times;</button>
-    `;
-    li.querySelector(".remove-btn").onclick = () => {
-      const next = (state.cfg.schedule || []).filter((i) => i.id !== item.id);
-      saveCfgPatch({ schedule: next });
-      renderSchedule();
-    };
-    ul.appendChild(li);
-  });
-}
-
-const DEFAULT_DOCS = [
-  { name: "Desktop", meta: "folder", path: "desktop" },
-  { name: "Documents", meta: "folder", path: "documents" },
-  { name: "Downloads", meta: "folder", path: "downloads" },
-  { name: "Pictures", meta: "folder", path: "pictures" },
-];
-
-function renderDocs() {
-  const ul = document.getElementById("doc-list");
-  ul.innerHTML = "";
-  DEFAULT_DOCS.forEach((doc) => {
-    const li = document.createElement("li");
-    li.innerHTML = `<span class="doc-name">${doc.name}</span><span class="doc-meta">${doc.meta}</span>`;
-    li.onclick = async () => {
-      const res = await window.eclipseAPI.runCommand("open-path", specialFolder(doc.path));
-      logActivity(res.message);
-    };
-    ul.appendChild(li);
-  });
-}
-
-function specialFolder(kind) {
-  // The main process resolves "~" via os.homedir() when path is a bare name,
-  // so send a conventional subfolder name under the home directory.
-  const map = {
-    desktop: "Desktop",
-    documents: "Documents",
-    downloads: "Downloads",
-    pictures: "Pictures",
-  };
-  return map[kind] || "";
-}
-
-function escapeHtml(s) {
+// ---------------------------------------------------------------------------
+// Chat log + orb state
+// ---------------------------------------------------------------------------
+function addMsg(who, text) {
+  const log = document.getElementById("log");
   const div = document.createElement("div");
-  div.textContent = s;
-  return div.innerHTML;
-}
-
-document.getElementById("directive-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const input = document.getElementById("directive-input");
-  const text = input.value.trim();
-  if (!text) return;
-  const items = state.cfg.directives || [];
-  items.push({ id: uid(), text, done: false });
-  saveCfgPatch({ directives: items });
-  input.value = "";
-  renderDirectives();
-  logActivity(`Directive added: ${text}`);
-});
-
-document.getElementById("schedule-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const timeInput = document.getElementById("schedule-time");
-  const textInput = document.getElementById("schedule-input");
-  const text = textInput.value.trim();
-  const time = timeInput.value.trim() || "--:--";
-  if (!text) return;
-  const items = state.cfg.schedule || [];
-  items.push({ id: uid(), time, text });
-  saveCfgPatch({ schedule: items });
-  timeInput.value = "";
-  textInput.value = "";
-  renderSchedule();
-  logActivity(`Scheduled "${text}" at ${time}`);
-});
-
-// -------------------------------------------------------------------------
-// Activity feed
-// -------------------------------------------------------------------------
-function logActivity(message) {
-  const ul = document.getElementById("activity-list");
-  const li = document.createElement("li");
-  const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  li.innerHTML = `<span class="activity-time">${time}</span>${escapeHtml(message)}`;
-  ul.prepend(li);
-  while (ul.children.length > 40) ul.removeChild(ul.lastChild);
-}
-
-// -------------------------------------------------------------------------
-// Command deck
-// -------------------------------------------------------------------------
-document.querySelectorAll(".deck-btn").forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    const cmd = btn.dataset.cmd;
-    logActivity(`Running: ${btn.textContent}`);
-    const res = await window.eclipseAPI.runCommand(cmd);
-    logActivity(res.message);
-    if (cmd === "time") appendChat("ECLIPSE", res.message);
-  });
-});
-
-// -------------------------------------------------------------------------
-// Chat + Gemini
-// -------------------------------------------------------------------------
-function appendChat(who, text) {
-  const log = document.getElementById("chat-log");
-  const line = document.createElement("div");
-  const whoClass = who === "You" ? "who-you" : "who-eclipse";
-  line.innerHTML = `<span class="${whoClass}">${who}:</span> ${escapeHtml(text)}`;
-  log.appendChild(line);
+  div.className = "msg";
+  div.innerHTML = `<span class="who ${who === "ECLIPSE" ? "eclipse" : "user"}">${who}</span>${escapeHtml(text)}`;
+  log.appendChild(div);
   log.scrollTop = log.scrollHeight;
 }
-
-function bumpMessageCount() {
-  state.messageCount += 1;
-  document.getElementById("kpi-number").textContent = state.messageCount;
+function escapeHtml(s) {
+  return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 }
 
-async function askGemini(question) {
-  const key = state.cfg.gemini_api_key;
-  if (!key) {
-    return "I don't have a Gemini key yet - add one from the settings gear up top and I can answer anything.";
+function setOrbState(state) {
+  const orb = document.getElementById("orb");
+  const caption = document.getElementById("statusCaption");
+  const dot = document.getElementById("statusDot");
+  if (state === "speaking") {
+    caption.textContent = "S P E A K I N G . . .";
+    caption.style.color = "#ff7a1a";
+    dot.style.color = "#ff7a1a";
+    orb.style.transform = "scale(1.15)";
+  } else if (state === "listening") {
+    caption.textContent = "L I S T E N I N G . . .";
+    caption.style.color = "var(--amber)";
+    dot.style.color = "var(--amber)";
+    orb.style.transform = "scale(1)";
+  } else {
+    caption.textContent = "R E A D Y";
+    caption.style.color = "var(--red)";
+    dot.style.color = "var(--red)";
+    orb.style.transform = "scale(1)";
   }
-  const systemPrompt =
-    "You are Eclipse, a sharp, confident desktop assistant with an edge to your personality - " +
-    "cool and a little dangerous, never robotic or corporate. Keep replies short and punchy " +
-    "(1-3 sentences unless asked for more).";
-  try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: question }] }],
-        }),
-      }
-    );
-    if (!resp.ok) {
-      if (resp.status === 400 || resp.status === 403) {
-        return "Your Gemini key looks invalid or out of quota - check it in Google AI Studio.";
-      }
-      return "I couldn't reach Gemini right now.";
-    }
-    const data = await resp.json();
-    return data.candidates[0].content.parts[0].text.trim();
-  } catch (e) {
-    return "I couldn't reach Gemini - check your internet connection.";
+  window.eclipse.updateMiniBarState(state);
+}
+
+// ---------------------------------------------------------------------------
+// Text-to-speech - picks the most natural-sounding installed voice available,
+// and lets you override it manually from the dropdown
+// ---------------------------------------------------------------------------
+let availableVoices = [];
+let selectedVoiceName = null;
+
+// Names that tend to sound noticeably more human than the default robotic
+// SAPI voices (Windows 11's "Natural" voices, when installed, are the best).
+const PREFERRED_VOICE_HINTS = [
+  "natural", "online", "aria", "jenny", "guy", "sonia", "ryan", "libby", "davis",
+];
+
+function refreshVoiceList() {
+  availableVoices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith("en"));
+  if (availableVoices.length === 0) return;
+
+  const select = document.getElementById("voiceSelect");
+  const previousValue = select.value;
+  select.innerHTML = "";
+  availableVoices.forEach((v) => {
+    const opt = document.createElement("option");
+    opt.value = v.name;
+    opt.textContent = v.name.replace(/^Microsoft\s|^Google\s/, "");
+    select.appendChild(opt);
+  });
+
+  if (previousValue && availableVoices.some((v) => v.name === previousValue)) {
+    select.value = previousValue;
+    selectedVoiceName = previousValue;
+  } else if (!selectedVoiceName) {
+    const best = pickBestVoiceAutomatically();
+    if (best) { select.value = best.name; selectedVoiceName = best.name; }
   }
 }
+
+function pickBestVoiceAutomatically() {
+  for (const hint of PREFERRED_VOICE_HINTS) {
+    const match = availableVoices.find((v) => v.name.toLowerCase().includes(hint));
+    if (match) return match;
+  }
+  return availableVoices[0] || null;
+}
+
+speechSynthesis.onvoiceschanged = refreshVoiceList;
+refreshVoiceList();
+
+document.getElementById("voiceSelect").onchange = async (e) => {
+  selectedVoiceName = e.target.value;
+  await window.eclipse.setConfig({ voiceName: selectedVoiceName });
+};
 
 function speak(text) {
-  if (!("speechSynthesis" in window)) return;
+  isSpeaking = true;
+  setOrbState("speaking");
   const utter = new SpeechSynthesisUtterance(text);
-  utter.onstart = () => setMode("speaking");
-  utter.onend = () => setMode("idle");
-  speechSynthesis.cancel();
+
+  const chosen = availableVoices.find((v) => v.name === selectedVoiceName);
+  if (chosen) utter.voice = chosen;
+
+  // Slightly livelier pacing/pitch than flat defaults - reads less robotic
+  // without tipping into "chipmunk" territory.
+  utter.rate = 1.02;
+  utter.pitch = 1.04;
+
+  utter.onend = () => {
+    isSpeaking = false;
+    setOrbState(isListening ? "listening" : "ready");
+    if (handsFreeOn || wakeWordOn) startListening(wakeWordOn);
+  };
   speechSynthesis.speak(utter);
 }
 
-async function handleUserMessage(text) {
-  appendChat("You", text);
-  bumpMessageCount();
-  logActivity(`You: ${text}`);
-  const reply = await askGemini(text);
-  appendChat("ECLIPSE", reply);
-  bumpMessageCount();
-  logActivity(`Eclipse replied`);
-  speak(reply);
-}
-
-document.getElementById("chat-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const input = document.getElementById("chat-input");
-  const text = input.value.trim();
-  if (!text) return;
-  input.value = "";
-  handleUserMessage(text);
-});
-
-// -------------------------------------------------------------------------
-// Voice input (Web Speech API - built into Chromium, no packages needed)
-// -------------------------------------------------------------------------
-const SpeechRecognitionImpl = window.SpeechRecognition || window.webkitSpeechRecognition;
-const micBtn = document.getElementById("mic-btn");
-
-if (SpeechRecognitionImpl) {
-  const recognizer = new SpeechRecognitionImpl();
+// ---------------------------------------------------------------------------
+// Speech recognition (built into Chromium)
+// ---------------------------------------------------------------------------
+function setupSpeechRecognition() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    addMsg("ECLIPSE", "Voice isn't supported in this build - text chat still works fine.");
+    return;
+  }
+  recognizer = new SR();
   recognizer.continuous = false;
   recognizer.interimResults = false;
   recognizer.lang = "en-US";
 
-  recognizer.onstart = () => {
-    state.recognizing = true;
-    micBtn.classList.add("active");
-    setMode("listening");
-  };
-  recognizer.onend = () => {
-    state.recognizing = false;
-    micBtn.classList.remove("active");
-    if (state.mode === "listening") setMode("idle");
-  };
   recognizer.onresult = (event) => {
     const text = event.results[0][0].transcript;
-    handleUserMessage(text);
+    handleVoiceResult(text);
   };
   recognizer.onerror = () => {
-    state.recognizing = false;
-    micBtn.classList.remove("active");
-    setMode("idle");
+    isListening = false;
+    setOrbState("ready");
   };
-
-  micBtn.addEventListener("click", () => {
-    if (state.recognizing) {
-      recognizer.stop();
-    } else {
-      recognizer.start();
-    }
-  });
-} else {
-  micBtn.disabled = true;
-  micBtn.title = "Speech recognition not available in this build of Electron";
+  recognizer.onend = () => {
+    isListening = false;
+    document.getElementById("micBtn").classList.remove("listening");
+  };
 }
 
-// -------------------------------------------------------------------------
-// Settings modal
-// -------------------------------------------------------------------------
-const backdrop = document.getElementById("settings-backdrop");
-document.getElementById("settings-btn").onclick = () => {
-  document.getElementById("gemini-key-input").value = state.cfg.gemini_api_key || "";
-  backdrop.classList.add("open");
-};
-document.getElementById("settings-close").onclick = () => backdrop.classList.remove("open");
-backdrop.addEventListener("click", (e) => {
-  if (e.target === backdrop) backdrop.classList.remove("open");
+function handleVoiceResult(text, waitingForWake = false) {
+  if (waitingForWake) {
+    const idx = text.toLowerCase().indexOf("eclipse");
+    if (idx === -1) {
+      if (wakeWordOn) startListening(true);
+      return;
+    }
+    const remainder = text.slice(idx + 7).trim().replace(/^[,.\- ]+/, "");
+    if (!remainder) {
+      speak("Yes? I'm listening.");
+      return;
+    }
+    addMsg("You", remainder);
+    processCommand(remainder);
+    return;
+  }
+  addMsg("You", text);
+  processCommand(text);
+}
+
+let micMuted = false;
+window.eclipse.onMicMutedChanged((muted) => {
+  micMuted = muted;
+  if (muted) {
+    if (recognizer) { try { recognizer.stop(); } catch {} }
+    addMsg("ECLIPSE", "Mic muted from the floating bar.");
+  } else {
+    addMsg("ECLIPSE", "Mic unmuted.");
+    if (handsFreeOn) startListening(false);
+    if (wakeWordOn) startListening(true);
+  }
 });
-document.getElementById("save-key-btn").onclick = async () => {
-  const key = document.getElementById("gemini-key-input").value.trim();
-  await saveCfgPatch({ gemini_api_key: key });
-  refreshPills();
-  logActivity("Gemini key saved.");
-  backdrop.classList.remove("open");
+
+function startListening(waitingForWake = false) {
+  if (!recognizer || micMuted) return;
+  isListening = true;
+  setOrbState("listening");
+  document.getElementById("micBtn").classList.add("listening");
+  recognizer.onresult = (event) => {
+    handleVoiceResult(event.results[0][0].transcript, waitingForWake);
+  };
+  try { recognizer.start(); } catch { /* already running - ignore */ }
+}
+
+document.getElementById("micBtn").onclick = () => startListening(false);
+
+// ---------------------------------------------------------------------------
+// Command handling: local fast-path commands (from main.js) -> Gemini fallback
+// ---------------------------------------------------------------------------
+let pendingInstall = null;
+
+window.eclipse.onInstallComplete((msg) => {
+  addMsg("ECLIPSE", msg);
+  speak(msg);
+});
+
+async function processCommand(text) {
+  const lowered = text.toLowerCase().trim();
+
+  // -- install confirmation -------------------------------------------
+  if (pendingInstall && (lowered === "confirm install" || lowered === "yes" || lowered === "confirm")) {
+    const name = pendingInstall;
+    pendingInstall = null;
+    await window.eclipse.confirmInstall(name);
+    const msg = `Installing ${name} now in the background - I'll let you know when it's done.`;
+    addMsg("ECLIPSE", msg);
+    speak(msg);
+    return;
+  }
+
+  // -- long-term memory commands --------------------------------------
+  if (lowered.startsWith("remember that ") || lowered.startsWith("remember ")) {
+    const fact = text.replace(/^remember that /i, "").replace(/^remember /i, "").trim();
+    longTermMemory = await window.eclipse.memoryAdd(fact);
+    const msg = `Got it - I'll remember that.`;
+    addMsg("ECLIPSE", msg);
+    speak(msg);
+    return;
+  }
+  if (lowered.includes("what do you remember") || lowered.includes("what do you know about me")) {
+    const msg = longTermMemory.length
+      ? "Here's what I've got: " + longTermMemory.join("; ")
+      : "Nothing yet - tell me something to remember, like 'remember that I prefer dark mode.'";
+    addMsg("ECLIPSE", msg);
+    speak(msg);
+    return;
+  }
+  if (lowered.includes("forget everything") || lowered.includes("clear your memory")) {
+    longTermMemory = await window.eclipse.memoryClear();
+    const msg = "Done - I've cleared everything I remembered.";
+    addMsg("ECLIPSE", msg);
+    speak(msg);
+    return;
+  }
+
+  // -- fast-path fixed/keyword commands --------------------------------
+  const localReply = await window.eclipse.runCommand(text);
+  if (localReply !== null) {
+    if (localReply.startsWith("NEEDS_CONFIRM_INSTALL:")) {
+      const name = localReply.split(":")[1];
+      pendingInstall = name;
+      const msg = `Want me to install ${name} using Windows' verified app catalog? Say "confirm install" to proceed.`;
+      addMsg("ECLIPSE", msg);
+      speak(msg);
+      return;
+    }
+    recordHistory(text, localReply);
+    addMsg("ECLIPSE", localReply);
+    speak(localReply);
+    maybeContinueLoop();
+    return;
+  }
+
+  if (!geminiKey) {
+    const msg = "I didn't catch that as a command, and no AI key is set. " +
+      "Add a free Gemini key below, or try 'open notepad', 'what's the time'.";
+    addMsg("ECLIPSE", msg);
+    speak(msg);
+    maybeContinueLoop();
+    return;
+  }
+
+  // -- natural-language command recognition (before treating it as chat) --
+  const intent = await window.eclipse.classifyIntent(text, geminiKey);
+  if (intent && intent.action !== "none") {
+    const rebuiltCommand = intentToCommandString(intent);
+    if (rebuiltCommand) {
+      const naturalReply = await window.eclipse.runCommand(rebuiltCommand);
+      if (naturalReply !== null && !naturalReply.startsWith("NEEDS_CONFIRM_INSTALL:")) {
+        recordHistory(text, naturalReply);
+        addMsg("ECLIPSE", naturalReply);
+        speak(naturalReply);
+        maybeContinueLoop();
+        return;
+      }
+      if (naturalReply && naturalReply.startsWith("NEEDS_CONFIRM_INSTALL:")) {
+        const name = naturalReply.split(":")[1];
+        pendingInstall = name;
+        const msg = `Want me to install ${name} using Windows' verified app catalog? Say "confirm install" to proceed.`;
+        addMsg("ECLIPSE", msg);
+        speak(msg);
+        return;
+      }
+    }
+  }
+
+  // -- normal conversation, with short-term history + long-term memory + context --
+  const activeContext = await window.eclipse.getActiveContext();
+  const result = await window.eclipse.askGemini(
+    text, geminiKey, conversationHistory, longTermMemory, activeContext
+  );
+  const reply = result.error || result.text;
+  recordHistory(text, reply);
+  addMsg("ECLIPSE", reply);
+  speak(reply);
+  maybeContinueLoop();
+}
+
+function intentToCommandString(intent) {
+  switch (intent.action) {
+    case "open": return `open ${intent.target}`;
+    case "close": return `close ${intent.target}`;
+    case "search": return `search for ${intent.target}`;
+    case "volume_up": return "volume up";
+    case "volume_down": return "volume down";
+    case "mute": return "mute";
+    case "screenshot": return "take a screenshot";
+    case "lock_pc": return "lock my pc";
+    case "sleep_pc": return "sleep my pc";
+    case "shutdown_pc": return "shutdown pc";
+    case "restart_pc": return "restart pc";
+    case "install": return `install ${intent.target}`;
+    default: return null;
+  }
+}
+
+function recordHistory(userText, eclipseReply) {
+  conversationHistory.push({ role: "user", text: userText });
+  conversationHistory.push({ role: "model", text: eclipseReply });
+  if (conversationHistory.length > MAX_HISTORY_TURNS * 2) {
+    conversationHistory = conversationHistory.slice(-MAX_HISTORY_TURNS * 2);
+  }
+}
+
+function maybeContinueLoop() {
+  // handled by speak()'s onend callback checking handsFreeOn/wakeWordOn
+}
+
+// ---------------------------------------------------------------------------
+// Text input
+// ---------------------------------------------------------------------------
+document.getElementById("sendBtn").onclick = submitText;
+document.getElementById("input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") submitText();
+});
+function submitText() {
+  const input = document.getElementById("input");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  addMsg("You", text);
+  processCommand(text);
+}
+
+// ---------------------------------------------------------------------------
+// Hands-free / wake word toggles
+// ---------------------------------------------------------------------------
+document.getElementById("handsFree").onchange = (e) => {
+  handsFreeOn = e.target.checked;
+  if (handsFreeOn) {
+    document.getElementById("wakeWord").checked = false;
+    wakeWordOn = false;
+    startListening(false);
+  }
+};
+document.getElementById("wakeWord").onchange = (e) => {
+  wakeWordOn = e.target.checked;
+  if (wakeWordOn) {
+    document.getElementById("handsFree").checked = false;
+    handsFreeOn = false;
+    startListening(true);
+  }
 };
 
-// -------------------------------------------------------------------------
-// Boot
-// -------------------------------------------------------------------------
-(async function boot() {
-  state.cfg = await window.eclipseAPI.configGet();
-  refreshPills();
-  renderDirectives();
-  renderSchedule();
-  renderDocs();
-  logActivity("Eclipse initialized.");
-  appendChat("ECLIPSE", "Hey, I'm up. Type something, hit the mic, or run a command from the deck.");
-  setMode("idle");
-})();
+// ---------------------------------------------------------------------------
+// Gemini key save
+// ---------------------------------------------------------------------------
+document.getElementById("saveKeyBtn").onclick = async () => {
+  geminiKey = document.getElementById("geminiKey").value.trim();
+  await window.eclipse.setConfig({ geminiKey });
+  addMsg("ECLIPSE", "Gemini key saved.");
+};
+
+document.getElementById("changePassBtn").onclick = async () => {
+  const oldCode = prompt("Enter your current passcode:");
+  if (oldCode === null) return;
+  const ok = await window.eclipse.passcodeVerify(oldCode);
+  if (!ok) { alert("That's not the current passcode."); return; }
+  const newCode = prompt("Enter a new passcode:");
+  if (!newCode || newCode.length < 3) { alert("Use at least 3 characters."); return; }
+  await window.eclipse.passcodeSet(newCode);
+  alert("Passcode updated.");
+};
